@@ -2,6 +2,8 @@
 package com.fittodoay.android
 
 import android.app.Application
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
@@ -33,6 +35,7 @@ class PolishNetworkTest {
     private val requests = CopyOnWriteArrayList<Pair<String, String>>()
     private val orders = CopyOnWriteArrayList<List<Int>>()
     private var reject = false
+    private var planFailure = false
     private val holdDays = java.util.concurrent.atomic.AtomicBoolean(false)
     private val daysStarted = java.util.concurrent.CountDownLatch(1)
     private val releaseDays = java.util.concurrent.CountDownLatch(1)
@@ -73,7 +76,10 @@ class PolishNetworkTest {
                         return response(obj("items" to JSONArray().put(obj("date" to java.time.LocalDate.now().toString(), "load" to if (path.contains("start=${analyticsRangeStart("year")}")) 200 else 100))))
                     }
                     if (path.startsWith("/api/workouts/logs/") && request.method in listOf("POST", "PATCH")) return response(JSONObject(body).put("id", 55))
-                    if (path.startsWith("/api/workouts/plan/")) return response(obj("id" to 1, "date" to java.time.LocalDate.now().toString(), "folders" to JSONArray(), "logs" to JSONArray()))
+                    if (path.startsWith("/api/workouts/plan/")) {
+                        if (planFailure) return MockResponse().setResponseCode(503).setBody("unavailable")
+                        return response(obj("id" to 1, "date" to java.time.LocalDate.now().toString(), "folders" to JSONArray(), "logs" to JSONArray()))
+                    }
                     if (path.startsWith("/api/analytics/program-trends/")) return response(obj("folders" to JSONArray()))
                     return response(JSONArray())
                 }
@@ -90,6 +96,14 @@ class PolishNetworkTest {
         if (::model.isInitialized) compose.runOnUiThread { model.audio.stop(); models.clear() }
         if (::server.isInitialized) server.shutdown()
         if (::original.isInitialized) SessionStore(context).write(original)
+    }
+    @Test fun aServerOutageDoesNotBlockTheSavedChecklist() {
+        val date = java.time.LocalDate.now().toString()
+        runBlocking(Dispatchers.IO) { OfflineStore(context, model.token).cache(date, obj("id" to 55, "date" to date, "folders" to JSONArray(), "logs" to JSONArray())) }
+        planFailure = true
+        compose.runOnUiThread { model.navigate(Screen.Workout) }
+        compose.waitUntil(20_000) { !model.refreshing }
+        assertNull(model.error); assertTrue(model.usingLocalData); assertEquals(55, model.plan.getInt("id"))
     }
     @Test fun programCardDragPersistsAndRejectedMoveRollsBack() {
         compose.setContent { MaterialTheme(typography = FitTypography) { Page {

@@ -37,7 +37,20 @@ class WorkoutRepository private constructor(private val context: Context, privat
     suspend fun initialize() = withContext(Dispatchers.IO) { local.withLock {
         publish()
     } }
-    suspend fun read(date: String): JSONObject? = withContext(Dispatchers.IO) { local.withLock { store.plan(date)?.let { withQueuedChanges(it, store.queue(), date) } } }
+    suspend fun read(date: String): JSONObject? = withContext(Dispatchers.IO) { local.withLock {
+        val saved = store.plan(date) ?: run {
+            val data = LocalDataStore(context, token)
+            val cached = data.snapshot("/api/workouts/plan/?date=$date")
+            val generated = if (cached == null && java.time.LocalDate.parse(date) >= java.time.LocalDate.now()) {
+                val folders = data.read("/api/programs/folders/")
+                val templates = data.read("/api/programs/templates/")
+                if (folders != null && templates != null) offlineDailyPlan(java.time.LocalDate.parse(date), folders.rows(), templates.rows()) else null
+            } else null
+            val plan = (cached?.value as? JSONObject)?.let(::normalizePlan) ?: generated
+            plan?.also { store.cache(date, it, cached?.asOf ?: 0) }
+        }
+        saved?.let { withQueuedChanges(it, store.queue(), date) }
+    } }
     private fun publish(error: String? = null, blocked: Boolean = false) {
         val pending = store.queue().size
         mutableState.update { it.copy(pending = pending, error = error, blocked = blocked) }
@@ -60,7 +73,7 @@ class WorkoutRepository private constructor(private val context: Context, privat
     }
     suspend fun undo(log: JSONObject, date: String, basePlan: JSONObject): WorkoutSnapshot = withContext(Dispatchers.IO) {
         local.withLock {
-            val key = log.text("queue_key").ifBlank { "set:${log.optInt("workout_day")}:${log.optInt("template_exercise")}:${log.optInt("set_index")}" }
+            val key = log.text("queue_key").ifBlank { "set:$date:${log.optInt("template_exercise")}:${log.optInt("set_index")}" }
             val pending = store.queue().firstOrNull { it.text("key") == key }
             val original = if (log.optBoolean("queued")) pending?.optJSONObject("original") else log
             val plan = store.plan(date) ?: basePlan
@@ -88,6 +101,13 @@ class WorkoutRepository private constructor(private val context: Context, privat
         val body = entry.getJSONObject("body")
         var path = entry.getString("path"); var method = entry.getString("method")
         if (path.startsWith("/api/workouts/logs/")) {
+            if (body.optInt("workout_day") <= 0) {
+                val resolved = normalizePlan(remote.call("/api/workouts/plan/?date=${entry.text("date")}") as JSONObject)
+                val id = resolved.optInt("id")
+                if (id <= 0 || resolved.text("date") != entry.text("date")) throw java.io.IOException("Сервер не вернул запрошенный день тренировки")
+                local.withLock { store.resolveDay(entry.text("date"), id)?.let { commit(entry.text("date"), it, persist = false) } }
+                body.put("workout_day", id)
+            }
             if (method == "POST" && entry.optBoolean("attempted") || method == "DELETE" && path == "/api/workouts/logs/") {
                 val current = normalizePlan(remote.call("/api/workouts/plan/?date=${entry.text("date")}") as JSONObject)
                 val existing = current.array("logs").find { it.optInt("template_exercise") == body.optInt("template_exercise") && it.optInt("set_index") == body.optInt("set_index") }

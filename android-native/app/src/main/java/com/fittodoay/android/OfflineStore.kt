@@ -57,8 +57,24 @@ class OfflineStore(context: Context, token: String) {
         queue().firstOrNull { it.text("key") == entry.text("key") && it.text("version") == entry.text("version") }?.let { put(it.put("attempted", true)) }
     }
     fun stage(key: String, path: String, method: String, date: String, body: JSONObject, original: JSONObject?, base: JSONObject): JSONObject = db.runInTransaction(java.util.concurrent.Callable {
-        put(mutation(key, path, method, date, body, original))
-        withQueuedChanges(base, queue(), date).also { cache(date, it) }
+        val payload = JSONObject(body.toString())
+        if (path.startsWith("/api/workouts/logs/") && payload.optInt("workout_day") <= 0) {
+            plan(date)?.optInt("id")?.takeIf { it > 0 }?.let { payload.put("workout_day", it) }
+        }
+        put(mutation(key, path, method, date, payload, original))
+        withQueuedChanges(base, queue(), date).also {
+            if (it.optInt("id") <= 0) plan(date)?.optInt("id")?.takeIf { id -> id > 0 }?.let { id -> it.put("id", id).put("offline_generated", false) }
+            cache(date, it)
+        }
+    })
+    fun resolveDay(date: String, id: Int): JSONObject? = db.runInTransaction(java.util.concurrent.Callable {
+        require(id > 0)
+        queue().filter { it.text("date") == date && it.text("path").startsWith("/api/workouts/logs/") }.forEach { entry ->
+            if (entry.getJSONObject("body").optInt("workout_day") <= 0) put(JSONObject(entry.toString()).put("body", JSONObject(entry.getJSONObject("body").toString()).put("workout_day", id)))
+        }
+        plan(date)?.let { saved ->
+            withQueuedChanges(JSONObject(saved.toString()).put("id", id).put("offline_generated", false), queue(), date).also { cache(date, it) }
+        }
     })
     fun accept(entry: JSONObject, result: JSONObject): JSONObject? = db.runInTransaction(java.util.concurrent.Callable {
         val current = queue().firstOrNull { it.text("key") == entry.text("key") } ?: return@Callable null

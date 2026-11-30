@@ -76,7 +76,7 @@ class QaHarness(val compose: AndroidComposeTestRule<ActivityScenarioRule<MainAct
         fun clearDock(node: SemanticsNodeInteraction): SemanticsNodeInteraction {
             if (hasAnyAncestor(hasTestTag("page-scroll")).matches(node.fetchSemanticsNode())) {
                 val dock = compose.onAllNodesWithTag("floating-player-dock").fetchSemanticsNodes().firstOrNull()
-                if (dock != null) {
+                if (dock != null && dock.boundsInRoot.height > 0) {
                     val covered = node.fetchSemanticsNode().boundsInRoot.bottom - dock.boundsInRoot.top + 12
                     if (covered > 0) {
                         compose.onNodeWithTag("page-scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, covered) }

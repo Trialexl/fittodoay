@@ -36,7 +36,9 @@ class LocalDataUiTest {
         for ((path, key) in listOf("/api/profile/" to "profile", "/api/programs/folders/" to "folders", "/api/programs/templates/" to "templates",
             "/api/analytics/days/" to "days", "/api/analytics/body-weight/" to "weights", "/api/analytics/exercises/" to "exerciseStats")) store.write(path, fixture.get(key))
         for ((route, key) in listOf("days" to "days", "body-weight" to "weights", "exercises" to "exerciseStats")) store.write("/api/analytics/$route/?${analyticsRangeQuery("month")}", fixture.get(key))
-        store.write("/api/workouts/plan/?date=$date", JSONObject(fixture.getJSONObject("plan").toString()).put("date", date))
+        // No cached plan for today: exercise the real first-open-offline failure.
+        val offlineTemplates = fixture.get("templates").rows().map { day -> JSONObject(day.toString()).put("schedule_type", "weekly").put("schedule_config", obj("days_of_week" to JSONArray())) }
+        store.write("/api/programs/templates/", JSONArray(offlineTemplates))
         store.write("/api/analytics/program-trends/?range=month&granularity=day", fixture.getJSONObject("trends"))
         store.write("/api/technique-reviews/", JSONArray().put(obj("id" to 98765, "status" to "completed", "video_filename" to "qa-local.mp4", "summary" to "Локальный разбор QA", "result_json" to JSONObject())))
         val template = fixture.get("templates").rows().first { it.array("template_exercises").isNotEmpty() }
@@ -61,6 +63,17 @@ class LocalDataUiTest {
         compose.runOnIdle { qa.model = compose.activity.model }; qa.waitRequest()
         assertEquals("v2", qa.model.preferences.text("design_version"))
         assertTrue(qa.model.plan.array("folders").isNotEmpty())
+        assertTrue(qa.model.plan.optBoolean("offline_generated"))
+        val firstExercise = qa.model.plan.array("folders").flatMap { it.array("templates") }.flatMap { it.array("exercises") }
+            .first { it.optBoolean("is_active", true) && !it.getJSONObject("defaults").optBoolean("has_time") }
+        val row = "set-row-${firstExercise.getInt("template_exercise_id")}-1"
+        qa.visible(hasText("+ Отметить") and hasAnyAncestor(hasTestTag(row)), row).performClick()
+        compose.waitUntil(5000) { qa.model.workoutTimerActive }
+        compose.runOnIdle { qa.model.editRest("reps", "10"); qa.model.editRest("weight", "5") }
+        qa.visible(if (qa.model.restUntil > System.currentTimeMillis()) "Пропустить отдых" else "Сохранить подход").performClick()
+        compose.waitUntil(5000) { !qa.model.workoutTimerActive && qa.model.plan.array("logs").isNotEmpty() }
+        assertTrue(qa.model.plan.array("logs").single().optBoolean("queued"))
+        assertEquals(0, qa.model.plan.array("logs").single().getInt("workout_day"))
         qa.capture("local-data-before-process-death")
     }
     @Test fun verifyEveryV2SectionAfterProcessDeath() {
@@ -74,7 +87,10 @@ class LocalDataUiTest {
             compose.onNodeWithTag("page-scroll").assertIsDisplayed()
             qa.capture("local-data-offline-${screen.name.lowercase()}")
             when (screen) {
-                Screen.Workout -> assertTrue(qa.model.plan.array("folders").isNotEmpty())
+                Screen.Workout -> {
+                    assertTrue(qa.model.plan.array("folders").isNotEmpty())
+                    assertTrue(qa.model.plan.array("logs").single().optBoolean("queued"))
+                }
                 Screen.Programs -> assertTrue(qa.model.templates.isNotEmpty())
                 Screen.Analytics -> assertTrue(qa.model.days.isNotEmpty() && qa.model.trends.length() > 0)
                 Screen.Technique -> {
@@ -109,7 +125,7 @@ class LocalDataUiTest {
         assertEquals(987653, qa.model.threadId)
         qa.capture("local-data-offline-old-chat")
         compose.onNodeWithText("Закрыть", substring = false).performClick()
-        compose.runOnIdle { qa.model.screen = Screen.Workout; qa.model.date = LocalDate.now().plusYears(1).toString(); qa.model.refresh() }
+        compose.runOnIdle { qa.model.screen = Screen.Workout; qa.model.date = LocalDate.now().minusYears(1).toString(); qa.model.refresh() }
         qa.waitRequest(allowError = true)
         assertTrue(qa.model.plan.array("folders").isEmpty())
         assertTrue(qa.model.error.orEmpty().contains("ещё не сохранены"))

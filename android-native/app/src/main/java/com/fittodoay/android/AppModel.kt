@@ -212,6 +212,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
             val account = token
             workoutSaving++
             viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val initialDate = date
                 try {
                     val restored = withContext(Dispatchers.IO) { timerLocks.getOrPut(localAccountKey(account)) { Mutex() }.withLock {
                         val store = TimerStore(getApplication(), account)
@@ -225,6 +226,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                         else { executionEnd = state.optLong("end_at"); executionPending = state }
                         timerCollapsed = state.optBoolean("collapsed")
                     } }
+                    if (token == account && date != initialDate) refresh()
                 } finally { workoutSaving-- }
             }
             bindRepository()
@@ -327,9 +329,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                 "folders" to store.read("/api/programs/folders/"), "templates" to store.read("/api/programs/templates/"),
                 "preview" to store.read("local:preview"), "sync" to store.read("local:sync")
             ).apply { when (target) {
-                Screen.Workout -> put("plan", repo.read(requestedDate) ?: store.snapshot("/api/workouts/plan/?date=$requestedDate")?.let { cached ->
-                    (cached.value as? JSONObject)?.let { repo.acceptRemote(requestedDate, revision, normalizePlan(it), cached.asOf)?.plan }
-                })
+                Screen.Workout -> put("plan", repo.read(requestedDate))
                 Screen.Analytics -> {
                     val period = analyticsRangeQuery(range)
                     put("days", store.read("/api/analytics/days/?$period")); put("weights", store.read("/api/analytics/body-weight/?$period"))
@@ -344,7 +344,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         (cache["preferences"] as? JSONObject)?.let { preferences = it }; (cache["profile"] as? JSONObject)?.let { profile = it }
         cache["folders"]?.let { folders = it.rows() }; cache["templates"]?.let { templates = it.rows() }
         (cache["preview"] as? JSONObject)?.let { preview = it }; (cache["sync"] as? JSONObject)?.let { localSyncResult = it }
-        if (repo.revision(requestedDate) == revision) (cache["plan"] as? JSONObject)?.let { plan = it }
+        if (repo.revision(requestedDate) == revision) (cache["plan"] as? JSONObject)?.let { plan = it; usingLocalData = true }
         cache["days"]?.let { days = it.rows() }
         @Suppress("UNCHECKED_CAST")
         val cachedQueue = cache["queue"] as? List<JSONObject> ?: emptyList()
@@ -393,13 +393,22 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                     val response = api.call("/api/workouts/plan/?date=$requestedDate", useLocalFallback = false) as JSONObject
                     val received = withContext(Dispatchers.Default) { normalizePlan(response) }
                     val accepted = repo.acceptRemote(requestedDate, revision, received, readStarted)
-                    if (applies() && accepted != null && repo.revision(requestedDate) == accepted.revision) plan = accepted.plan
+                    if (applies() && accepted != null && repo.revision(requestedDate) == accepted.revision) { plan = accepted.plan; usingLocalData = false }
                 } catch (e: IOException) {
-                    if (e is ApiException) throw e
+                    if (!isTransientLocalFailure(e)) throw e
                     val stored = repo.read(requestedDate) ?: throw e
                     if (applies()) { plan = stored; usingLocalData = true }
                 }
                 if (applies()) recommendations = emptyList()
+                // Keep the program definition needed for dates not yet opened offline.
+                if (isOnline()) try {
+                    coroutineScope {
+                        val f = async { api.all("/api/programs/folders/") }
+                        val t = async { api.all("/api/programs/templates/") }
+                        val folderRows = f.await().rows(); val templateRows = t.await().rows()
+                        if (applies()) { folders = folderRows; templates = templateRows }
+                    }
+                } catch (e: IOException) { if (e is ApiException && e.status == 401) throw e }
                 try { val received = api.call("/api/workouts/music/tracks/").rows(); if (applies()) tracks = received }
                 catch (e: IOException) { if (e is ApiException && e.status == 401) throw e }
             }
@@ -468,7 +477,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         val body = try { setLogPayload(workoutDay, exercise, set.getInt("set_index"), reps, weight, time) }
         catch (e: IllegalArgumentException) { error = e.message; return }
         val path = "/api/workouts/logs/" + (existing?.takeUnless { it.optBoolean("queued") }?.let { "${it.getInt("id")}/" } ?: "")
-        val key = "set:$workoutDay:${exercise.getInt("template_exercise_id")}:${set.getInt("set_index")}"
+        val key = existing?.text("queue_key")?.takeIf { it.isNotBlank() } ?: "set:$workoutDate:${exercise.getInt("template_exercise_id")}:${set.getInt("set_index")}"
         val base = plan
         localWorkoutWrite(key, onSaved) { it.stage(key, path, if (existing == null || existing.optBoolean("queued")) "POST" else "PATCH", workoutDate, body, existing?.takeUnless { it.optBoolean("queued") }, base) }
     }

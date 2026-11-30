@@ -44,6 +44,7 @@ import kotlin.math.roundToInt
     val logs = model.plan.array("logs")
     val total = model.plan.array("folders").sumOf { f -> f.array("templates").sumOf { t -> t.array("exercises").filter { it.optBoolean("is_active", true) }.sumOf { e -> e.array("sets").size } } }
     val modern = true
+    val planLoaded = model.plan.text("date") == model.date && (model.plan.optInt("id") > 0 || model.plan.optBoolean("offline_generated"))
     val exercises = model.plan.array("folders").flatMap { it.array("templates") }.flatMap { it.array("exercises") }.filter { it.optBoolean("is_active", true) }
     LazyPage {
         item("workout-heading", "heading") { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -57,12 +58,12 @@ import kotlin.math.roundToInt
             }
         }
         }
-        if (modern && model.plan.optInt("id") > 0) item("overview", "overview") { WorkoutOverview(model, exercises, logs, total) }
+        if (modern && planLoaded) item("overview", "overview") { WorkoutOverview(model, exercises, logs, total) }
         if (exercises.isNotEmpty() && (!modern || model.preferences.text("muscle_summary_view", "chips") != "chips")) item("muscles", "muscles") { FitCard {
             MuscleSummary(exercises, logs, model.preferences.text("muscle_summary_view", "chips"))
         }
         }
-        if (model.plan.optInt("id") > 0) item("body-weight", "body-weight") { BodyWeightCard(model, weight) { weight = it } }
+        if (planLoaded) item("body-weight", "body-weight") { BodyWeightCard(model, weight) { weight = it } }
         else item("workout-loading", "loading") { Panel("Данные тренировки") {
             if (model.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(if (model.refreshing) "Загружаем тренировку…" else "Эта дата ещё не сохранена на устройстве.")
@@ -70,7 +71,7 @@ import kotlin.math.roundToInt
         }
 
         }
-        if (model.plan.optInt("id") > 0 && model.plan.array("folders").isEmpty() && !model.busy && !model.refreshing) item("empty-day", "empty") { Panel("День без тренировок") {
+        if (planLoaded && model.plan.array("folders").isEmpty() && !model.busy && !model.refreshing) item("empty-day", "empty") { Panel("День без тренировок") {
             Text("На эту дату нет активных тренировок. Выберите другую дату или настройте расписание программы.")
             Action("К программам") { model.navigate(Screen.Programs) }
         }

@@ -109,7 +109,17 @@ class FluidWorkoutTest {
     private fun response(value: Any) = MockResponse().setHeader("Content-Type", "application/json").setBody(value.toString())
     private fun localIdle() = compose.waitUntil(2000) { model.workoutSaving == 0 }
     private fun beginSlowSave(): Long {
-        compose.onNode(hasText("+ Отметить", substring = false) and hasAnyAncestor(hasTestTag("set-row-91001-1"))).performScrollTo().performClick()
+        val button = compose.onNode(hasText("+ Отметить", substring = false) and hasAnyAncestor(hasTestTag("set-row-91001-1"))).performScrollTo()
+        val dock = compose.onNodeWithTag("floating-player-dock").fetchSemanticsNode().boundsInRoot
+        val covered = button.fetchSemanticsNode().boundsInRoot.bottom - dock.top + 12
+        if (dock.height > 0 && covered > 0) compose.onNodeWithTag("page-scroll").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, covered) }
+        button.performClick()
+        try { compose.waitUntil(5000) { model.workoutTimerActive || model.error != null } }
+        catch (error: Throwable) {
+            val directory = File(context.filesDir, "extended-parity").apply { mkdirs() }
+            instrumentation.uiAutomation.takeScreenshot().let { bitmap -> File(directory, "offline-fluid-open-failure.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle() }
+            throw error
+        }
         localIdle(); compose.onNodeWithTag("workout-timer-screen").assertIsDisplayed()
         val start = SystemClock.elapsedRealtime()
         compose.onNodeWithText("Пропустить отдых", substring = false).performScrollTo().performClick()
