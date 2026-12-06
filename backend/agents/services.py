@@ -723,15 +723,6 @@ class LLMProgramChatService:
         self._action_validation_errors = []
         self._tool_trace = []
         requested_mode = chat_mode
-        # Older clients send review for every turn. Only the first answer is the
-        # automatic policy explanation; later questions are an actual dialogue.
-        if (
-            chat_mode == "post_workout_review"
-            and self.thread.messages.filter(
-                role=LLMProgramMessage.Role.ASSISTANT
-            ).exists()
-        ):
-            chat_mode = "post_workout_chat"
         self._tools_enabled = chat_mode in ("program_edit", "post_workout_chat")
         self._tool_seen_ids = None
         LLMProgramMessage.objects.create(

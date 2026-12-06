@@ -38,7 +38,7 @@ def review(monkeypatch):
     return user, te, service
 
 
-def test_legacy_analytics_followups_create_pending_keep_it_for_questions_and_apply_once(
+def test_explicit_chat_followups_create_pending_keep_it_for_questions_and_apply_once(
     review, monkeypatch
 ):
     user, te, service = review
@@ -94,7 +94,7 @@ def test_legacy_analytics_followups_create_pending_keep_it_for_questions_and_app
         initial = service.send("Разбери статистику", chat_mode="post_workout_review")
         assert initial.actions == []
         proposal = service.send(
-            "Давай план сделаем 120", chat_mode="post_workout_review"
+            "Давай план сделаем 120", chat_mode="post_workout_chat"
         )
         assert proposal.proposal_status == "pending"
         assert "140 → 120 кг" in proposal.content
@@ -102,8 +102,8 @@ def test_legacy_analytics_followups_create_pending_keep_it_for_questions_and_app
         assert "уже снижен" not in proposal.content
         te.refresh_from_db()
         assert te.weight_override == Decimal("140")
-        how = service.send("А как зафиксировать?", chat_mode="post_workout_review")
-        stuck = service.send("Сломался?", chat_mode="post_workout_review")
+        how = service.send("А как зафиксировать?", chat_mode="post_workout_chat")
+        stuck = service.send("Сломался?", chat_mode="post_workout_chat")
         assert how.content != stuck.content != proposal.content
         proposal.refresh_from_db()
         assert proposal.proposal_status == "pending"
@@ -117,8 +117,68 @@ def test_legacy_analytics_followups_create_pending_keep_it_for_questions_and_app
         with pytest.raises(LLMInvalidResponse):
             service.apply_actions(proposal.pk)
     log = LLMRequestLog.objects.filter(user=user).latest("id")
-    assert log.response["requested_mode"] == "post_workout_review"
+    assert log.response["requested_mode"] == "post_workout_chat"
     assert log.response["effective_mode"] == "post_workout_chat"
+
+
+def test_new_review_in_existing_android_thread_uses_backend_recommendations(
+    review, monkeypatch
+):
+    user, te, service = review
+    LLMProgramMessage.objects.create(
+        thread=service.thread,
+        role=LLMProgramMessage.Role.ASSISTANT,
+        content="Старый разбор другой тренировки",
+        actions=[],
+    )
+    policy_action = {
+        "type": "update_exercise",
+        "template_exercise_id": te.pk,
+        "exercise_name": "Жим ногами",
+        "day_id": te.template_id,
+        "program_id": te.template.folder_id,
+        "workout_day_id": 999,
+        "policy_version": "progression-v1",
+        "changes": {"reps": {"from": 8, "to": 9}},
+        "reason_code": "rep_target_completed",
+        "evidence": {},
+    }
+    monkeypatch.setattr(
+        service,
+        "_build_post_workout_context",
+        lambda *a, **k: {
+            "validated_actions": [policy_action],
+            "policy_decisions": [],
+            "policy_rollout_mode": "active",
+        },
+    )
+    monkeypatch.setattr(
+        "agents.services.validate_policy_action", lambda *a, **k: te
+    )
+    monkeypatch.setattr(
+        service,
+        "_call_llm",
+        lambda _: json.dumps(
+            {
+                "assistant_reply": "Тренировка выполнена полностью.",
+                "actions": [],
+            }
+        ),
+    )
+
+    with override_settings(WORKOUT_PROGRESSION_MODE="active"):
+        result = service.send(
+            "Разбери новую тренировку",
+            chat_mode="post_workout_review",
+        )
+
+    assert result.proposal_status == LLMProgramMessage.ProposalStatus.PENDING
+    assert len(result.actions) == 1
+    assert result.actions[0]["template_exercise_id"] == te.pk
+    assert result.actions[0]["reps"] == 9
+    log = LLMRequestLog.objects.filter(user=user).latest("id")
+    assert log.response["requested_mode"] == "post_workout_review"
+    assert log.response["effective_mode"] == "post_workout_review"
 
 
 def test_explicit_followup_api_accepts_manual_change_in_shadow(review, monkeypatch):
