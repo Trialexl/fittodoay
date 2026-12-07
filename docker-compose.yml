@@ -79,6 +79,7 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
         NODE_OPTIONS: ${FRONTEND_NODE_OPTIONS:---max-old-space-size=512}
     restart: unless-stopped
     mem_limit: ${FRONTEND_MEMORY_LIMIT:-192m}
