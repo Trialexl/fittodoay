@@ -98,6 +98,40 @@ def test_ui_mcp_and_internal_tools_share_search(catalog):
     assert result["results"][0]["equipment"] == "dumbbell"
 
 
+def test_catalog_facets_and_card_metadata_support_guide_filters():
+    user = get_user_model().objects.create_user(email="guide@example.test")
+    dumbbell = exercise("Guide_Dumbbell", "Жим гантелей", muscle="Грудь", equipment="dumbbell")
+    dumbbell.equipment_ru = "гантели"
+    dumbbell.level_en = "beginner"
+    dumbbell.level_ru = "начальный"
+    dumbbell.category_en = "strength"
+    dumbbell.category_ru = "силовые"
+    dumbbell.save()
+    cable = exercise("Guide_Cable", "Сведение рук", muscle="Грудь", equipment="cable")
+    cable.equipment_ru = "блок"
+    cable.level_en = "intermediate"
+    cable.level_ru = "средний"
+    cable.category_en = "strength"
+    cable.category_ru = "силовые"
+    cable.save()
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    facets = client.get("/api/exercises/facets/")
+    assert facets.status_code == 200
+    assert facets.data["total"] == 2
+    assert {item["value"] for item in facets.data["equipment"]} == {"dumbbell", "cable"}
+    assert {item["label"] for item in facets.data["difficulty"]} == {"начальный", "средний"}
+    assert facets.data["muscles"] == [{"value": "Грудь", "label": "Грудь", "count": 2}]
+
+    response = client.get("/api/exercises/", {"difficulty": "beginner", "category": "strength"})
+    assert response.status_code == 200
+    assert [item["id"] for item in response.data] == [dumbbell.pk]
+    assert response.data[0]["equipment"] == "гантели"
+    assert response.data[0]["category"] == "силовые"
+    assert response.data[0]["primary_muscles"] == ["Грудь"]
+
+
 def test_paging_preserves_total_and_validates_window(catalog):
     user = get_user_model().objects.create_user(email="window@example.test")
     tools = ProgramReadTools(user)

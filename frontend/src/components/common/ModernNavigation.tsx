@@ -102,7 +102,8 @@ export function ModernNavigation({
   const { user, logout } = useAuth();
   const publicPage = ['/', '/login', '/register', '/onboarding'].includes(pathname);
   const appNavigation = Boolean(user && !publicPage);
-  const active = destinations.find((destination) => destination.href === pathname);
+  const isDestinationActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const active = destinations.find((destination) => isDestinationActive(destination.href));
   const mobileLabels = { workout: 'Сегодня', programs: 'Планы', analytics: 'Прогресс', technique: 'Техника', assistant: 'Помощник' };
   const brand = <BrandMark variant="inline" />;
   return (
@@ -160,12 +161,12 @@ export function ModernNavigation({
                 <Link
                   key={item.href}
                   href={item.href}
-                  aria-current={pathname === item.href ? 'page' : undefined}
+                  aria-current={isDestinationActive(item.href) ? 'page' : undefined}
                   className="modern-nav-link"
                 >
                   <AppIcon name={item.icon} />
                   <span>{item.label}</span>
-                  {pathname === item.href && <span className="modern-active-dot" />}
+                  {isDestinationActive(item.href) && <span className="modern-active-dot" />}
                 </Link>
               ))}
             </nav>
@@ -207,7 +208,7 @@ export function ModernNavigation({
               <Link
                 key={item.href}
                 href={item.href}
-                aria-current={pathname === item.href ? 'page' : undefined}
+                aria-current={isDestinationActive(item.href) ? 'page' : undefined}
               >
                 <span>
                   <AppIcon name={item.icon} />

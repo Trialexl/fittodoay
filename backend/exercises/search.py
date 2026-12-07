@@ -163,6 +163,8 @@ def search_catalog(
     query: str = "",
     muscles: str = "",
     equipment: str = "",
+    difficulty: str = "",
+    category: str = "",
     exclude_equipment: list[str] | None = None,
     primary_only: bool = False,
     limit: int | None = None,
@@ -171,6 +173,8 @@ def search_catalog(
     query_norm = normalize(query)
     query_tokens = tokens(query)
     equipment_norm = equipment_key(equipment) if equipment else ""
+    difficulty_norm = normalize(difficulty)
+    category_norm = normalize(category)
     excluded = {equipment_key(item) for item in (exclude_equipment or [])}
     matches = []
     for exercise in Exercise_DB.objects.all().prefetch_related("muscles"):
@@ -185,6 +189,16 @@ def search_catalog(
             continue
         actual_equipment = equipment_key(exercise.equipment_en or exercise.equipment_ru)
         if equipment_norm and actual_equipment != equipment_norm:
+            continue
+        if difficulty_norm and difficulty_norm not in {
+            normalize(exercise.level_en),
+            normalize(exercise.level_ru),
+        }:
+            continue
+        if category_norm and category_norm not in {
+            normalize(exercise.category_en),
+            normalize(exercise.category_ru),
+        }:
             continue
         if actual_equipment in excluded:
             continue

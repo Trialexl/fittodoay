@@ -15,6 +15,10 @@ class ExerciseSerializer(serializers.ModelSerializer):
     difficulty = serializers.SerializerMethodField()
     common_errors = serializers.SerializerMethodField()
     images = serializers.SerializerMethodField()
+    equipment = serializers.SerializerMethodField()
+    category = serializers.SerializerMethodField()
+    primary_muscles = serializers.SerializerMethodField()
+    secondary_muscles = serializers.SerializerMethodField()
 
     class Meta:
         model = Exercise_DB
@@ -35,6 +39,10 @@ class ExerciseSerializer(serializers.ModelSerializer):
             "difficulty",
             "common_errors",
             "images",
+            "equipment",
+            "category",
+            "primary_muscles",
+            "secondary_muscles",
         ]
 
     def get_name(self, obj):
@@ -60,6 +68,18 @@ class ExerciseSerializer(serializers.ModelSerializer):
             {"order": image.order, "path": image.path}
             for image in obj.images.order_by("order")
         ]
+
+    def get_equipment(self, obj):
+        return obj.equipment_ru or obj.equipment_en
+
+    def get_category(self, obj):
+        return obj.category_ru or obj.category_en
+
+    def get_primary_muscles(self, obj):
+        return [item.name_ru or item.name_en for item in obj.muscles.all() if item.is_primary]
+
+    def get_secondary_muscles(self, obj):
+        return [item.name_ru or item.name_en for item in obj.muscles.all() if not item.is_primary]
 
 
 class CustomExerciseSerializer(serializers.ModelSerializer):

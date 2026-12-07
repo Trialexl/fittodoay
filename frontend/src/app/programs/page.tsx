@@ -3,6 +3,7 @@
 import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ProgramBoard } from "@/components/programs/ProgramBoard";
+import { ProgramSectionNav } from "@/components/programs/ProgramSectionNav";
 import { useAuth } from "@/state/AuthContext";
 import { useTheme } from "@/state/ThemeContext";
 
@@ -35,6 +36,7 @@ const ProgramsPageContent = () => {
           {designVersion === "v2" ? "Выбирайте программу, настраивайте дни и упражнения." : "Активируйте папки, создавайте шаблоны, добавляйте упражнения из каталога или собственные варианты."}
         </p>
       </header>
+      <ProgramSectionNav />
       <ProgramBoard
         initialFocus={{
           folderId: Number.isFinite(folderId) ? folderId : undefined,

@@ -5,12 +5,14 @@ from .views import (
     CustomExerciseListCreateView,
     ExerciseListView,
     ExerciseDetailView,
+    ExerciseFacetsView,
 )
 
 app_name = "exercises"
 
 urlpatterns = [
     path("exercises/", ExerciseListView.as_view(), name="exercise-list"),
+    path("exercises/facets/", ExerciseFacetsView.as_view(), name="exercise-facets"),
     path(
         "exercises/custom/", CustomExerciseListCreateView.as_view(), name="custom-list"
     ),
