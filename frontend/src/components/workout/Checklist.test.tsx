@@ -28,6 +28,13 @@ const plan: WorkoutPlan = {
 beforeEach(() => {
   localStorage.clear();
   HTMLElement.prototype.scrollTo = vi.fn();
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:workout-widget") });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    blob: async () => new Blob(["png"], { type: "image/png" }),
+  }));
   mocks.refresh.mockReset();
   mocks.resolveReadback = null;
   let sent = false;
@@ -48,6 +55,20 @@ beforeEach(() => {
     if (path.includes("/weigh-in/")) return { date: plan.date, weight_kg: null };
     return { items: [] };
   });
+});
+
+it("offers the backend widget when the workout is complete", async () => {
+  await act(async () => { render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
+    <Checklist plan={plan} refresh={mocks.refresh} headerDate={plan.date} dailyLoad={0} onOpenCalendar={vi.fn()} />
+  </SWRConfig>); });
+  const button = screen.getByRole("button", { name: "Открыть виджет тренировки" });
+  fireEvent.click(button);
+  expect(await screen.findByRole("img", { name: `Итоги тренировки за ${plan.date}` })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Скачать PNG" }).getAttribute("download")).toBe(`workout-${plan.date}.png`);
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining(`/api/workouts/widget/?date=${plan.date}`),
+    { headers: { Authorization: "Token test" } },
+  );
 });
 
 it("renders policy numbers and removes confirmation after a successful write while readback is delayed", async () => {

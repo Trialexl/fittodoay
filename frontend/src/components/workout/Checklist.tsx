@@ -1156,6 +1156,9 @@ export const Checklist = ({
   const [chatLoading, setChatLoading] = useState(false);
   const [chatApplying, setChatApplying] = useState(false);
   const [chatCancelling, setChatCancelling] = useState(false);
+  const [workoutWidgetUrl, setWorkoutWidgetUrl] = useState<string | null>(null);
+  const [workoutWidgetLoading, setWorkoutWidgetLoading] = useState(false);
+  const [workoutWidgetError, setWorkoutWidgetError] = useState<string | null>(null);
   const [isRestOverlayCollapsed, setIsRestOverlayCollapsed] = useState(false);
   const [musicTrackIndex, setMusicTrackIndex] = useState(0);
   const [globalMusicTrackId, setGlobalMusicTrackId] = useState<number | null>(null);
@@ -1183,6 +1186,12 @@ export const Checklist = ({
   useEffect(() => {
     musicAudioRef.current = getSharedWorkoutAudio();
   }, [useGlobalMusicPlayerOnly]);
+
+  useEffect(() => {
+    return () => {
+      if (workoutWidgetUrl) URL.revokeObjectURL(workoutWidgetUrl);
+    };
+  }, [workoutWidgetUrl]);
 
   useEffect(() => {
     return () => {
@@ -3229,6 +3238,32 @@ export const Checklist = ({
     }
   };
 
+  const openWorkoutWidget = async () => {
+    if (!auth.token || !plan?.date) return;
+    setWorkoutWidgetLoading(true);
+    setWorkoutWidgetError(null);
+    try {
+      const response = await fetch(
+        resolveApiUrl(`/api/workouts/widget/?date=${encodeURIComponent(plan.date)}`),
+        { headers: { Authorization: `Token ${auth.token}` } },
+      );
+      if (!response.ok) {
+        throw new Error(response.status === 404 ? "Завершённая тренировка не найдена" : "Не удалось загрузить виджет");
+      }
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/png")) throw new Error("Сервер вернул неверный формат виджета");
+      const nextUrl = URL.createObjectURL(blob);
+      setWorkoutWidgetUrl((previousUrl) => {
+        if (previousUrl) URL.revokeObjectURL(previousUrl);
+        return nextUrl;
+      });
+    } catch (error) {
+      setWorkoutWidgetError(error instanceof Error ? error.message : "Не удалось загрузить виджет");
+    } finally {
+      setWorkoutWidgetLoading(false);
+    }
+  };
+
   const sendChatMessage = async () => {
     if (!auth.token || !chatState.threadId || !chatInput.trim()) return;
     setChatLoading(true);
@@ -3536,6 +3571,7 @@ export const Checklist = ({
   const muscleGroups = summarizeMuscles(sessionExercises, (exerciseId, setIndex) => logsBySet.has(keyForSet(exerciseId, setIndex)));
   const sessionTotal = sessionExercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
   const sessionCompleted = sessionExercises.reduce((sum, exercise) => sum + exercise.sets.filter((set) => getLogForSet(exercise.template_exercise_id, set.set_index)).length, 0);
+  const sessionIsComplete = sessionTotal > 0 && sessionCompleted === sessionTotal;
   const weighInControl = (
           <section className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900/70">
             <div className="flex items-center justify-between gap-2">
@@ -3628,6 +3664,25 @@ export const Checklist = ({
           </button>
         </div>
       </section>
+      )}
+      {sessionIsComplete && (
+        <section className="rounded-2xl border border-emerald-300/70 bg-emerald-50/70 p-3 shadow-sm dark:border-emerald-500/40 dark:bg-emerald-500/10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Тренировка завершена</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">Итоги, сравнение и рекомендации в одном изображении.</p>
+            </div>
+            <Button
+              type="button"
+              onClick={() => void openWorkoutWidget()}
+              disabled={workoutWidgetLoading}
+              aria-label="Открыть виджет тренировки"
+            >
+              {workoutWidgetLoading ? "Загрузка…" : "Открыть виджет"}
+            </Button>
+          </div>
+          {workoutWidgetError && <p className="mt-2 text-xs text-red-600 dark:text-red-300">{workoutWidgetError}</p>}
+        </section>
       )}
       {!modern && todayMuscles.length > 0 && (
         <section className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm dark:border-slate-700 dark:bg-slate-900/70">
@@ -4218,6 +4273,34 @@ export const Checklist = ({
           );
         }))}
       </div>
+
+      <Modal
+        open={Boolean(workoutWidgetUrl)}
+        onClose={() => {
+          if (workoutWidgetUrl) URL.revokeObjectURL(workoutWidgetUrl);
+          setWorkoutWidgetUrl(null);
+        }}
+        title="Итоги тренировки"
+        className="sm:max-w-4xl"
+        mobileSheet
+        footer={workoutWidgetUrl ? (
+          <a
+            href={workoutWidgetUrl}
+            download={`workout-${plan?.date ?? "summary"}.png`}
+            className="inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+          >
+            Скачать PNG
+          </a>
+        ) : null}
+      >
+        {workoutWidgetUrl && (
+          <img
+            src={workoutWidgetUrl}
+            alt={`Итоги тренировки за ${plan?.date ?? "выбранную дату"}`}
+            className="mx-auto h-auto max-h-[72vh] w-auto max-w-full rounded-xl"
+          />
+        )}
+      </Modal>
 
       <Modal
         open={musicPlaylistOpen}
