@@ -3,19 +3,15 @@
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 
+import { ExerciseInfoModal } from "@/components/exercises/ExerciseInfoModal";
+import { ExerciseInfoState } from "@/components/exercises/exerciseInfo";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch, resolveApiUrl } from "@/lib/api";
 import { useAuth } from "@/state/AuthContext";
 
 type Facet = { value: string; label: string; count: number };
-type Facets = {
-  total: number;
-  equipment: Facet[];
-  difficulty: Facet[];
-  category: Facet[];
-  muscles: Facet[];
-};
+type Facets = { total: number; equipment: Facet[]; difficulty: Facet[]; category: Facet[]; muscles: Facet[] };
 type Exercise = {
   id: string;
   name: string;
@@ -38,45 +34,66 @@ type Exercise = {
   default_rest: number | null;
 };
 type Folder = { id: number; name: string; is_active: boolean };
-type TemplateExercise = { sort_order?: number; exercise?: { id: string } | null };
-type Template = {
+type TemplateExercise = {
   id: number;
-  folder: number;
-  name: string;
-  template_exercises?: TemplateExercise[];
+  sort_order?: number;
+  exercise?: { id: string; name?: string } | null;
+  custom_exercise?: { name?: string } | null;
 };
+type Template = { id: number; folder: number; name: string; template_exercises?: TemplateExercise[] };
+type FilterKey = "muscle" | "equipment" | "difficulty" | "category";
 
 const PAGE_SIZE = 24;
-const imageUrl = (path: string) =>
-  resolveApiUrl(`/static/${path.split("/").map(encodeURIComponent).join("/")}`);
+const imageUrl = (path: string) => resolveApiUrl(`/static/${path.split("/").map(encodeURIComponent).join("/")}`);
 
-const FilterSelect = ({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: Facet[];
-  onChange: (value: string) => void;
-}) => (
-  <label className="space-y-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-    <span>{label}</span>
-    <select
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="form-field h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-    >
-      <option value="">Все</option>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label} · {option.count}
-        </option>
-      ))}
-    </select>
-  </label>
+const InfoIcon = () => (
+  <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <circle cx="10" cy="10" r="7.25" /><path d="M10 9v5M10 6.2h.01" strokeLinecap="round" />
+  </svg>
+);
+const PlusIcon = () => (
+  <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+  </svg>
+);
+const FilterIcon = () => (
+  <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M3 5h14M6 10h8M8 15h4" strokeLinecap="round" />
+  </svg>
+);
+
+const IconButton = ({ label, children, onClick, primary = false }: { label: string; children: React.ReactNode; onClick: () => void; primary?: boolean }) => (
+  <button
+    type="button"
+    title={label}
+    aria-label={label}
+    onClick={onClick}
+    className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition active:scale-95 ${primary ? "border-primary bg-primary text-white shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"}`}
+  >
+    {children}
+  </button>
+);
+
+const ChoiceGroup = ({ label, options, value, onChange }: { label: string; options: Facet[]; value: string; onChange: (value: string) => void }) => (
+  <fieldset className="space-y-2">
+    <legend className="text-sm font-bold text-slate-900 dark:text-slate-100">{label}</legend>
+    <div className="flex flex-wrap gap-2">
+      {options.map((option) => {
+        const selected = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => onChange(selected ? "" : option.value)}
+            className={`rounded-full border px-3 py-2 text-sm transition ${selected ? "border-primary bg-primary/15 font-semibold text-primary ring-1 ring-primary" : "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"}`}
+          >
+            {option.label} <span className="opacity-60">· {option.count}</span>
+          </button>
+        );
+      })}
+    </div>
+  </fieldset>
 );
 
 export const ExerciseCatalog = () => {
@@ -86,17 +103,18 @@ export const ExerciseCatalog = () => {
   const [equipment, setEquipment] = useState("");
   const [difficulty, setDifficulty] = useState("");
   const [category, setCategory] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [detail, setDetail] = useState<Exercise | null>(null);
+  const [detail, setDetail] = useState<ExerciseInfoState | null>(null);
   const [adding, setAdding] = useState<Exercise | null>(null);
+  const [folderId, setFolderId] = useState("");
   const [templateId, setTemplateId] = useState("");
+  const [sortOrder, setSortOrder] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const { data: facets } = useSWR(token ? ["/api/exercises/facets/", token] : null, ([path, auth]) =>
-    apiFetch<Facets>(path as string, { token: auth as string }),
-  );
+  const { data: facets } = useSWR(token ? ["/api/exercises/facets/", token] : null, ([path, auth]) => apiFetch<Facets>(path as string, { token: auth as string }));
   const exercisePath = useMemo(() => {
     const params = new URLSearchParams({ limit: String(limit), offset: "0" });
     if (query.trim()) params.set("q", query.trim());
@@ -106,207 +124,130 @@ export const ExerciseCatalog = () => {
     if (category) params.set("category", category);
     return `/api/exercises/?${params.toString()}`;
   }, [category, difficulty, equipment, limit, muscle, query]);
-  const { data: exercises, isLoading } = useSWR(
-    token ? [exercisePath, token] : null,
-    ([path, auth]) => apiFetch<Exercise[]>(path as string, { token: auth as string }),
-    { keepPreviousData: true, revalidateOnFocus: false },
-  );
-  const { data: folders } = useSWR(token ? ["/api/programs/folders/", token] : null, ([path, auth]) =>
-    apiFetch<Folder[]>(path as string, { token: auth as string }),
-  );
-  const { data: templates } = useSWR(token ? ["/api/programs/templates/", token] : null, ([path, auth]) =>
-    apiFetch<Template[]>(path as string, { token: auth as string }),
-  );
+  const { data: exercises, isLoading } = useSWR(token ? [exercisePath, token] : null, ([path, auth]) => apiFetch<Exercise[]>(path as string, { token: auth as string }), { keepPreviousData: true, revalidateOnFocus: false });
+  const { data: folders } = useSWR(token ? ["/api/programs/folders/", token] : null, ([path, auth]) => apiFetch<Folder[]>(path as string, { token: auth as string }));
+  const { data: templates } = useSWR(token ? ["/api/programs/templates/", token] : null, ([path, auth]) => apiFetch<Template[]>(path as string, { token: auth as string }));
 
-  const folderById = useMemo(
-    () => new Map((folders ?? []).map((folder) => [folder.id, folder])),
-    [folders],
-  );
   const selectedTemplate = templates?.find((template) => String(template.id) === templateId);
-  const alreadyAdded = Boolean(
-    adding && selectedTemplate?.template_exercises?.some((item) => item.exercise?.id === adding.id),
-  );
-  const filtersActive = Boolean(query || muscle || equipment || difficulty || category);
-  const resetFilters = () => {
-    setQuery("");
-    setMuscle("");
-    setEquipment("");
-    setDifficulty("");
-    setCategory("");
-    setLimit(PAGE_SIZE);
-  };
-  const updateFilter = (setter: (value: string) => void, value: string) => {
-    setter(value);
-    setLimit(PAGE_SIZE);
-  };
+  const selectedFolder = folders?.find((folder) => String(folder.id) === folderId);
+  const folderTemplates = (templates ?? []).filter((template) => String(template.folder) === folderId);
+  const programFolders = (folders ?? []).filter((folder) => (templates ?? []).some((template) => template.folder === folder.id));
+  const existingExercises = [...(selectedTemplate?.template_exercises ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  const alreadyAdded = Boolean(adding && existingExercises.some((item) => item.exercise?.id === adding.id));
+  const filterValues: Record<FilterKey, string> = { muscle, equipment, difficulty, category };
+  const activeFilters = ([
+    ["muscle", facets?.muscles], ["equipment", facets?.equipment], ["difficulty", facets?.difficulty], ["category", facets?.category],
+  ] as [FilterKey, Facet[] | undefined][]).flatMap(([key, options]) => {
+    const value = filterValues[key];
+    const match = options?.find((option) => option.value === value);
+    return match ? [{ key, label: match.label }] : [];
+  });
+  const filtersActive = Boolean(query || activeFilters.length);
 
+  const setFilter = (key: FilterKey, value: string) => {
+    ({ muscle: setMuscle, equipment: setEquipment, difficulty: setDifficulty, category: setCategory }[key])(value);
+    setLimit(PAGE_SIZE);
+  };
+  const resetFilters = () => {
+    setQuery(""); setMuscle(""); setEquipment(""); setDifficulty(""); setCategory(""); setLimit(PAGE_SIZE);
+  };
+  const openDetails = (exercise: Exercise) => setDetail({
+    name: exercise.name,
+    sourceId: 0,
+    images: exercise.images ?? [],
+    text: [
+      exercise.difficulty && `Сложность: ${exercise.difficulty}`,
+      exercise.equipment && `Оборудование: ${exercise.equipment}`,
+      (exercise.primary_muscles?.length || exercise.target_muscles) && `Основные мышцы: ${exercise.primary_muscles?.join(", ") || exercise.target_muscles}`,
+      exercise.secondary_muscles?.length && `Дополнительные мышцы: ${exercise.secondary_muscles.join(", ")}`,
+      exercise.description || "Описание техники пока не заполнено.",
+      exercise.common_errors && `Частые ошибки:\n${exercise.common_errors}`,
+    ].filter(Boolean).join("\n\n"),
+  });
   const openAdd = (exercise: Exercise) => {
-    setAdding(exercise);
-    setTemplateId(templates?.length === 1 ? String(templates[0].id) : "");
+    setAdding(exercise); setFolderId(""); setTemplateId(""); setSortOrder(""); setError(null);
+  };
+  const selectFolder = (id: number) => { setFolderId(String(id)); setTemplateId(""); setSortOrder(""); setError(null); };
+  const selectTemplate = (template: Template) => {
+    setTemplateId(String(template.id));
+    setSortOrder(String((template.template_exercises?.length ?? 0) + 1));
     setError(null);
   };
+  const closeAdd = () => { setAdding(null); setFolderId(""); setTemplateId(""); setSortOrder(""); setError(null); };
+
   const addToProgram = async () => {
-    if (!token || !adding || !selectedTemplate) {
-      setError("Выберите день программы");
-      return;
-    }
-    if (alreadyAdded) {
-      setError("Это упражнение уже есть в выбранном дне");
-      return;
-    }
-    setSaving(true);
-    setError(null);
+    if (!token || !adding || !selectedTemplate || !sortOrder) { setError("Выберите программу, день и позицию"); return; }
+    if (alreadyAdded) { setError("Это упражнение уже есть в выбранном дне"); return; }
+    setSaving(true); setError(null);
     try {
-      const nextOrder = Math.max(
-        0,
-        ...(selectedTemplate.template_exercises ?? []).map((item) => item.sort_order ?? 0),
-      ) + 1;
       await apiFetch("/api/programs/template-exercises/", {
-        method: "POST",
-        token,
+        method: "POST", token,
         body: JSON.stringify({
-          template: selectedTemplate.id,
-          exercise_id: adding.id,
-          sort_order: nextOrder,
-          rep_override: adding.default_reps,
-          set_override: adding.default_sets,
+          template: selectedTemplate.id, exercise_id: adding.id, sort_order: Number(sortOrder),
+          rep_override: adding.default_reps, set_override: adding.default_sets,
           weight_override: adding.has_weight ? adding.default_weight : null,
           time_override: adding.has_time ? adding.default_time : null,
-          rest_override: adding.default_rest,
-          is_active: true,
+          rest_override: adding.default_rest, is_active: true,
         }),
       });
-      setNotice(`Упражнение добавлено в «${selectedTemplate.name}»`);
-      setAdding(null);
-      setTemplateId("");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Не удалось добавить упражнение");
-    } finally {
-      setSaving(false);
-    }
+      setNotice(`Упражнение добавлено: ${selectedFolder?.name} → ${selectedTemplate.name}`);
+      closeAdd();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Не удалось добавить упражнение"); }
+    finally { setSaving(false); }
   };
 
   return (
-    <div className="space-y-5">
-      <section className="rounded-3xl border border-slate-200 bg-gradient-to-br from-white to-primary/5 p-5 shadow-sm dark:border-slate-700 dark:from-slate-900 dark:to-primary/10 sm:p-7">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">Путеводитель</p>
-        <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-950 dark:text-white">База упражнений</h1>
-            <p className="mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
-              Найдите движение по мышцам, оборудованию и сложности, изучите технику и добавьте его в нужный день программы.
-            </p>
-          </div>
-          <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-            {facets?.total ?? "—"} упражнений
-          </span>
+    <div className="space-y-4 pb-8">
+      <section className="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-primary/5 p-4 shadow-sm dark:border-slate-700 dark:from-slate-900 dark:to-primary/10 sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Путеводитель</p><h1 className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">База упражнений</h1></div>
+          <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{facets?.total ?? "—"}</span>
         </div>
       </section>
 
-      <section className="sticky top-16 z-10 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95 sm:p-4">
-        <label className="block">
-          <span className="sr-only">Поиск упражнений</span>
-          <input
-            aria-label="Поиск упражнений"
-            value={query}
-            onChange={(event) => updateFilter(setQuery, event.target.value)}
-            placeholder="Поиск по названию: жим, тяга, присед…"
-            className="form-field h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-base dark:border-slate-700 dark:bg-slate-800"
-          />
-        </label>
-        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-          <FilterSelect label="Мышцы" value={muscle} options={facets?.muscles ?? []} onChange={(v) => updateFilter(setMuscle, v)} />
-          <FilterSelect label="Оборудование" value={equipment} options={facets?.equipment ?? []} onChange={(v) => updateFilter(setEquipment, v)} />
-          <FilterSelect label="Сложность" value={difficulty} options={facets?.difficulty ?? []} onChange={(v) => updateFilter(setDifficulty, v)} />
-          <FilterSelect label="Тип" value={category} options={facets?.category ?? []} onChange={(v) => updateFilter(setCategory, v)} />
-        </div>
-        {filtersActive && (
-          <button type="button" className="mt-3 text-xs font-semibold text-primary" onClick={resetFilters}>
-            Сбросить фильтры
+      <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex gap-2">
+          <label className="min-w-0 flex-1"><span className="sr-only">Поиск упражнений</span><input aria-label="Поиск упражнений" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} placeholder="Поиск упражнения" className="form-field h-11 w-full rounded-xl px-3 text-sm" /></label>
+          <button type="button" aria-label="Открыть фильтры" onClick={() => setFiltersOpen(true)} className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+            <FilterIcon />{activeFilters.length ? <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-[11px] font-bold leading-5 text-white">{activeFilters.length}</span> : null}
           </button>
-        )}
+        </div>
+        {activeFilters.length ? <div className="mt-2 flex gap-2 overflow-x-auto pb-1">{activeFilters.map((filter) => <button key={filter.key} type="button" onClick={() => setFilter(filter.key, "")} className="shrink-0 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">{filter.label} ×</button>)}</div> : null}
       </section>
 
-      {notice && (
-        <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">
-          {notice}
-        </div>
-      )}
-
-      {isLoading && !exercises ? (
-        <p className="py-10 text-center text-sm text-slate-500">Загружаем упражнения…</p>
-      ) : exercises?.length ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {exercises.map((exercise) => {
-            const cover = exercise.images?.[0];
-            return (
-              <article key={exercise.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-700 dark:bg-slate-900">
-                {cover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={imageUrl(cover.path)} alt="" className="h-44 w-full bg-slate-100 object-contain dark:bg-slate-800" />
-                ) : (
-                  <div className="flex h-28 items-center justify-center bg-gradient-to-br from-primary/10 to-slate-100 text-4xl text-primary dark:to-slate-800">↗</div>
-                )}
-                <div className="space-y-3 p-4">
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-950 dark:text-white">{exercise.name}</h2>
-                    {exercise.english_name && <p className="text-xs text-slate-400">{exercise.english_name}</p>}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 text-xs">
-                    {exercise.primary_muscles?.slice(0, 3).map((item) => <span key={item} className="rounded-full bg-primary/10 px-2 py-1 font-semibold text-primary">{item}</span>)}
-                    {exercise.equipment && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.equipment}</span>}
-                    {exercise.difficulty && <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.difficulty}</span>}
-                  </div>
-                  <p className="line-clamp-3 min-h-[3.75rem] text-sm text-slate-600 dark:text-slate-300">
-                    {exercise.description || "Описание техники пока не заполнено."}
-                  </p>
-                  <div className="flex gap-2">
-                    <Button type="button" variant="secondary" className="flex-1" onClick={() => setDetail(exercise)}>Подробнее</Button>
-                    <Button type="button" className="flex-1" aria-label={`Добавить ${exercise.name} в программу`} onClick={() => openAdd(exercise)}>Добавить</Button>
-                  </div>
+      {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">{notice}</div>}
+      {isLoading && !exercises ? <p className="py-10 text-center text-sm text-slate-500">Загружаем упражнения…</p> : exercises?.length ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {exercises.map((exercise) => (
+            <article key={exercise.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+              {exercise.images?.length ? <div className="flex h-48 snap-x snap-mandatory overflow-x-auto overscroll-x-contain bg-slate-100 [scrollbar-width:none] dark:bg-slate-800">{exercise.images.map((image, index) => <div key={`${image.path}-${index}`} className="h-full w-full shrink-0 snap-center">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={imageUrl(image.path)} alt={`${exercise.name}, изображение ${index + 1}`} className="h-full w-full object-contain" /></div>)}</div> : <div className="flex h-28 items-center justify-center bg-gradient-to-br from-primary/10 to-slate-100 text-4xl text-primary dark:to-slate-800">↗</div>}
+              {exercise.images && exercise.images.length > 1 ? <p className="-mt-6 relative z-[1] mb-2 text-center text-[11px] text-slate-500"><span className="rounded-full bg-white/80 px-2 py-1 dark:bg-slate-900/80">Листайте · {exercise.images.length}</span></p> : null}
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0"><h2 className="text-lg font-bold text-slate-950 dark:text-white">{exercise.name}</h2>{exercise.english_name ? <p className="truncate text-xs text-slate-400">{exercise.english_name}</p> : null}</div>
+                  <div className="flex shrink-0 gap-2"><IconButton label={`Информация: ${exercise.name}`} onClick={() => openDetails(exercise)}><InfoIcon /></IconButton><IconButton label={`Добавить ${exercise.name} в программу`} onClick={() => openAdd(exercise)} primary><PlusIcon /></IconButton></div>
                 </div>
-              </article>
-            );
-          })}
+                <div className="mt-3 flex flex-wrap gap-1.5 text-xs">{exercise.primary_muscles?.slice(0, 2).map((item) => <span key={item} className="rounded-full bg-primary/10 px-2 py-1 font-semibold text-primary">{item}</span>)}{exercise.equipment ? <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.equipment}</span> : null}{exercise.difficulty ? <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.difficulty}</span> : null}</div>
+              </div>
+            </article>
+          ))}
         </div>
-      ) : (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
-          <p className="font-semibold text-slate-800 dark:text-slate-100">Ничего не найдено</p>
-          <button type="button" className="mt-2 text-sm text-primary" onClick={resetFilters}>Сбросить фильтры</button>
-        </div>
-      )}
-      {exercises?.length === limit && limit < (facets?.total ?? Infinity) && (
-        <div className="text-center"><Button variant="secondary" onClick={() => setLimit((value) => value + PAGE_SIZE)}>Показать ещё</Button></div>
-      )}
+      ) : <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700"><p className="font-semibold">Ничего не найдено</p><button type="button" className="mt-2 text-sm text-primary" onClick={resetFilters}>Сбросить фильтры</button></div>}
+      {exercises?.length === limit && limit < (facets?.total ?? Infinity) ? <div className="text-center"><Button variant="secondary" onClick={() => setLimit((value) => value + PAGE_SIZE)}>Показать ещё</Button></div> : null}
 
-      <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title={detail?.name ?? "Упражнение"} className="max-w-3xl" mobileSheet>
-        {detail && <div className="space-y-4">
-          {detail.images?.[0] && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={imageUrl(detail.images[0].path)} alt="" className="max-h-80 w-full rounded-xl bg-slate-100 object-contain dark:bg-slate-800" />
-          )}
-          <div className="flex flex-wrap gap-2 text-xs">
-            {[detail.equipment, detail.difficulty, detail.category].filter(Boolean).map((item) => <span key={item!} className="rounded-full bg-slate-100 px-2.5 py-1 dark:bg-slate-800">{item}</span>)}
-          </div>
-          <div><h3 className="font-semibold">Основные мышцы</h3><p className="text-sm text-slate-600 dark:text-slate-300">{detail.primary_muscles?.join(", ") || detail.target_muscles || "Не указаны"}</p></div>
-          {detail.secondary_muscles?.length ? <div><h3 className="font-semibold">Дополнительные мышцы</h3><p className="text-sm text-slate-600 dark:text-slate-300">{detail.secondary_muscles.join(", ")}</p></div> : null}
-          <div><h3 className="font-semibold">Техника выполнения</h3><p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700 dark:text-slate-200">{detail.description || "Описание пока не заполнено."}</p></div>
-          <Button className="w-full" onClick={() => { setDetail(null); openAdd(detail); }}>Добавить в программу</Button>
-        </div>}
+      <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Фильтры" className="max-w-xl" footer={<><Button variant="secondary" onClick={resetFilters} disabled={!filtersActive}>Сбросить</Button><Button onClick={() => setFiltersOpen(false)}>Готово</Button></>}>
+        <div className="space-y-5"><ChoiceGroup label="Мышцы" options={facets?.muscles ?? []} value={muscle} onChange={(value) => setFilter("muscle", value)} /><ChoiceGroup label="Оборудование" options={facets?.equipment ?? []} value={equipment} onChange={(value) => setFilter("equipment", value)} /><ChoiceGroup label="Сложность" options={facets?.difficulty ?? []} value={difficulty} onChange={(value) => setFilter("difficulty", value)} /><ChoiceGroup label="Тип" options={facets?.category ?? []} value={category} onChange={(value) => setFilter("category", value)} /></div>
       </Modal>
 
-      <Modal open={Boolean(adding)} onClose={() => { setAdding(null); setError(null); }} title="Добавить в программу" description={adding?.name} className="max-w-lg" mobileSheet footer={<><Button variant="secondary" onClick={() => setAdding(null)}>Отмена</Button><Button onClick={() => void addToProgram()} disabled={saving || alreadyAdded}>{saving ? "Добавляем…" : "Добавить в день"}</Button></>}>
-        <div className="space-y-4">
-          <label className="block space-y-1 text-sm font-semibold">
-            <span>День программы</span>
-            <select aria-label="День программы" value={templateId} onChange={(event) => { setTemplateId(event.target.value); setError(null); }} className="form-field h-12 w-full rounded-xl border border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-900">
-              <option value="">Выберите программу и день</option>
-              {(templates ?? []).map((template) => <option key={template.id} value={template.id}>{folderById.get(template.folder)?.name ?? "Программа"} · {template.name}</option>)}
-            </select>
-          </label>
-          {alreadyAdded && <p className="text-sm text-amber-700 dark:text-amber-300">Это упражнение уже есть в выбранном дне.</p>}
-          {!templates?.length && <p className="text-sm text-slate-500">Сначала создайте программу и тренировочный день.</p>}
-          {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      <ExerciseInfoModal exercise={detail} onClose={() => setDetail(null)} />
+
+      <Modal open={Boolean(adding)} onClose={closeAdd} title="Добавить упражнение" description={adding?.name} className="max-w-xl" footer={<><Button variant="secondary" onClick={closeAdd}>Отмена</Button><Button onClick={() => void addToProgram()} disabled={saving || !folderId || !templateId || !sortOrder || alreadyAdded}>{saving ? "Добавляем…" : "Применить"}</Button></>}>
+        <div className="space-y-6">
+          <fieldset><legend className="mb-2 text-sm font-bold">1. Программа</legend><div className="grid gap-2 sm:grid-cols-2">{programFolders.map((folder) => <button key={folder.id} type="button" aria-pressed={folderId === String(folder.id)} onClick={() => selectFolder(folder.id)} className={`rounded-xl border p-3 text-left transition ${folderId === String(folder.id) ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}><span className="font-semibold">{folder.name}</span><span className="mt-1 block text-xs text-slate-500">{(templates ?? []).filter((template) => template.folder === folder.id).length} дн.</span></button>)}</div>{!programFolders.length ? <p className="text-sm text-slate-500">Сначала создайте программу и тренировочный день.</p> : null}</fieldset>
+          {folderId ? <fieldset><legend className="mb-2 text-sm font-bold">2. День</legend><div className="grid gap-2 sm:grid-cols-2">{folderTemplates.map((template) => <button key={template.id} type="button" aria-pressed={templateId === String(template.id)} onClick={() => selectTemplate(template)} className={`rounded-xl border p-3 text-left transition ${templateId === String(template.id) ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}><span className="font-semibold">{template.name}</span><span className="mt-1 block text-xs text-slate-500">{template.template_exercises?.length ?? 0} упр.</span></button>)}</div></fieldset> : null}
+          {selectedTemplate ? <fieldset><legend className="mb-2 text-sm font-bold">3. Порядок</legend><div className="space-y-2">{Array.from({ length: existingExercises.length + 1 }, (_, index) => { const position = index + 1; const after = index === 0 ? "В начало" : `После: ${existingExercises[index - 1]?.exercise?.name ?? existingExercises[index - 1]?.custom_exercise?.name ?? `упражнения ${index}`}`; return <button key={position} type="button" aria-pressed={sortOrder === String(position)} onClick={() => setSortOrder(String(position))} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${sortOrder === String(position) ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold dark:bg-slate-700">{position}</span><span className="text-sm font-medium">{after}</span></button>; })}</div></fieldset> : null}
+          {alreadyAdded ? <p className="text-sm text-amber-700 dark:text-amber-300">Это упражнение уже есть в выбранном дне.</p> : null}
+          {error ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{error}</p> : null}
         </div>
       </Modal>
     </div>

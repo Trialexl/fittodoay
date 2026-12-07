@@ -25,7 +25,9 @@ beforeEach(() => {
       id: "Dumbbell_Press", name: "Жим гантелей", english_name: "Dumbbell Press",
       description: "Лягте на скамью и выжмите гантели.", target_muscles: "Грудь/Трицепс",
       primary_muscles: ["Грудь"], secondary_muscles: ["Трицепс"], equipment: "Гантели",
-      category: "Силовые", difficulty: "Начальный", images: [], has_weight: true, has_time: false,
+      category: "Силовые", difficulty: "Начальный",
+      images: [{ order: 0, path: "press/0.jpg" }, { order: 1, path: "press/1.jpg" }],
+      has_weight: true, has_time: false,
       default_sets: 3, default_reps: 10, default_weight: 12, default_time: null, default_rest: 60,
     }];
     if (path === "/api/programs/folders/") return [{ id: 7, name: "Основная", is_active: true }];
@@ -35,21 +37,45 @@ beforeEach(() => {
   });
 });
 
-it("filters exercise cards and adds one to an existing day", async () => {
-  render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ExerciseCatalog /></SWRConfig>);
-  expect(await screen.findByRole("heading", { name: "База упражнений" })).toBeTruthy();
+const renderCatalog = () => render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><ExerciseCatalog /></SWRConfig>);
+
+it("keeps filters compact and uses the existing scrollable information gallery", async () => {
+  renderCatalog();
   expect(await screen.findByRole("heading", { name: "Жим гантелей" })).toBeTruthy();
+  expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+  expect(screen.getAllByAltText(/Жим гантелей, изображение/)).toHaveLength(2);
 
-  fireEvent.change(screen.getByLabelText("Оборудование"), { target: { value: "dumbbell" } });
+  fireEvent.click(screen.getByRole("button", { name: "Открыть фильтры" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Гантели/ }));
   await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path.includes("equipment=dumbbell"))).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Готово" }));
+  expect(screen.getByRole("button", { name: "Гантели ×" })).toBeTruthy();
 
+  fireEvent.click(screen.getByRole("button", { name: "Информация: Жим гантелей" }));
+  expect(await screen.findByRole("dialog", { name: "Жим гантелей" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Следующее изображение" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Следующее изображение" }));
+  expect(screen.getByAltText("Жим гантелей — шаг 2")).toBeTruthy();
+});
+
+it("adds an exercise only after program, day and order are selected", async () => {
+  renderCatalog();
+  await screen.findByRole("heading", { name: "Жим гантелей" });
   fireEvent.click(screen.getByRole("button", { name: "Добавить Жим гантелей в программу" }));
-  fireEvent.change(await screen.findByLabelText("День программы"), { target: { value: "9" } });
-  fireEvent.click(screen.getByRole("button", { name: "Добавить в день" }));
+
+  const apply = await screen.findByRole("button", { name: "Применить" });
+  expect((apply as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Основная/ }));
+  expect((apply as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Грудь/ }));
+  expect(screen.getByText("3. Порядок")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /В начало/ }).getAttribute("aria-pressed")).toBe("true");
+  expect((apply as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(apply);
 
   await waitFor(() => expect(mocks.api).toHaveBeenCalledWith(
     "/api/programs/template-exercises/",
-    expect.objectContaining({ method: "POST", token: "test" }),
+    expect.objectContaining({ method: "POST", token: "test", body: expect.stringContaining('"sort_order":1') }),
   ));
-  expect(await screen.findByText("Упражнение добавлено в «Грудь»")).toBeTruthy();
+  expect(await screen.findByText("Упражнение добавлено: Основная → Грудь")).toBeTruthy();
 });

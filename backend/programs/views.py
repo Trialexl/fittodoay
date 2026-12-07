@@ -6,6 +6,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from django.db import transaction
+from django.db.models import F
 from django.shortcuts import get_object_or_404
 
 from .models import DayTemplate, ProgramFolder, TemplateExercise
@@ -99,7 +100,14 @@ class TemplateExerciseViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         template = self._resolve_template(serializer)
-        serializer.save(template=template)
+        siblings = TemplateExercise.objects.filter(template=template)
+        requested_order = serializer.validated_data.get("sort_order")
+        position = min(max(requested_order or siblings.count() + 1, 1), siblings.count() + 1)
+        with transaction.atomic():
+            siblings.filter(sort_order__gte=position).update(
+                sort_order=F("sort_order") + 1
+            )
+            serializer.save(template=template, sort_order=position)
 
     def perform_update(self, serializer):
         template = (
