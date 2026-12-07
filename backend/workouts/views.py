@@ -10,7 +10,7 @@ from typing import Iterator, Tuple
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.http import FileResponse, Http404, StreamingHttpResponse
+from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework import permissions, status, viewsets
@@ -45,6 +45,7 @@ from workouts.recommendations import (
 )
 from workouts.services import generate_daily_plan, update_workout_status
 from workouts.technique import TechniqueReviewAnalysisService
+from workouts.widget import render_workout_widget
 from accounts.pagination import PrivateArchivePagination
 
 logger = logging.getLogger(__name__)
@@ -446,6 +447,29 @@ class WorkoutPlanView(APIView):
             else {"date": target_date.isoformat(), "weight_kg": None, "note": ""}
         )
         return Response(payload)
+
+
+class WorkoutWidgetView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        serializer = WorkoutPlanRequestSerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        target_date = serializer.get_date()
+        try:
+            day = WorkoutDay.objects.prefetch_related("set_logs").get(
+                user=request.user,
+                date=target_date,
+                status=WorkoutDay.Status.COMPLETED,
+            )
+        except WorkoutDay.DoesNotExist as exc:
+            raise Http404("Completed workout not found") from exc
+        response = HttpResponse(render_workout_widget(day), content_type="image/png")
+        response["Content-Disposition"] = (
+            f'inline; filename="workout-{target_date.isoformat()}.png"'
+        )
+        response["Cache-Control"] = "private, max-age=300"
+        return response
 
 
 class WorkoutWeighInView(APIView):
