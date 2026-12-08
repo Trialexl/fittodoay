@@ -52,13 +52,15 @@ export const parseExerciseMuscles = (value?: string | null) =>
     .map((item) => item.trim())
     .filter(Boolean) ?? [];
 
-export const buildExerciseImageUrl = (path: string) =>
-  resolveApiUrl(
+export const buildExerciseImageUrl = (path: string) => {
+  if (/^(blob:|data:|https?:\/\/)/i.test(path)) return path;
+  return resolveApiUrl(
     `/static/${path
       .split("/")
       .map((segment) => encodeURIComponent(segment))
       .join("/")}`,
   );
+};
 
 export const buildExerciseInfoText = (
   exercise: Pick<ExerciseCatalogItem, "difficulty" | "target_muscles" | "description">,

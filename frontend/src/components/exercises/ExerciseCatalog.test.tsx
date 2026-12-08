@@ -4,6 +4,7 @@ import { SWRConfig } from "swr";
 import { ExerciseCatalog } from "./ExerciseCatalog";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
+let customExercises: Array<Record<string, unknown>> = [];
 vi.mock("@/state/AuthContext", () => ({ useAuth: () => ({ token: "test" }) }));
 vi.mock("@/lib/api", async (original) => ({
   ...await original<typeof import("@/lib/api")>(),
@@ -13,6 +14,7 @@ vi.mock("@/lib/api", async (original) => ({
 afterEach(cleanup);
 
 beforeEach(() => {
+  customExercises = [];
   mocks.api.mockReset().mockImplementation(async (path: string, options?: { method?: string }) => {
     if (path === "/api/exercises/facets/") return {
       total: 1,
@@ -33,6 +35,18 @@ beforeEach(() => {
       has_weight: true, has_time: false,
       default_sets: 3, default_reps: 10, default_weight: 12, default_time: null, default_rest: 60,
     }];
+    if (path === "/api/exercises/custom/" && options?.method === "POST") {
+      const created = {
+        id: 41, source: "custom", name: "Мой жим", description: "Моё движение",
+        primary_muscles: ["Грудь"], target_muscles: "Грудь", equipment: "dumbbell",
+        difficulty: "beginner", category: "strength", photo_url: null,
+        has_weight: true, has_time: false, default_sets: 3, default_reps: 10,
+        default_weight: null, default_time: null, default_rest: 60,
+      };
+      customExercises = [created];
+      return created;
+    }
+    if (path === "/api/exercises/custom/") return customExercises;
     if (path === "/api/programs/folders/") return [{ id: 7, name: "Основная", is_active: true }];
     if (path === "/api/programs/templates/") return [{
       id: 9,
@@ -104,4 +118,61 @@ it("uses a three-step wizard and reuses the draggable exercise list", async () =
     expect.objectContaining({ method: "POST", token: "test", body: expect.stringContaining('"sort_order":3') }),
   ));
   expect(await screen.findByText("Упражнение добавлено: Основная → Грудь")).toBeTruthy();
+});
+
+it("creates a custom exercise from catalog facets with an optional photo", async () => {
+  renderCatalog();
+  await screen.findByRole("heading", { name: "Жим гантелей" });
+  fireEvent.click(screen.getByRole("button", { name: "Создать упражнение" }));
+
+  expect(screen.getByRole("dialog", { name: "Новое упражнение" })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Мой жим" } });
+  fireEvent.change(screen.getByLabelText("Описание"), { target: { value: "Моё движение" } });
+  fireEvent.click(screen.getByRole("button", { name: /Грудь/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Гантели/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Начальный/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Силовые/ }));
+  const photo = new File(["image"], "exercise.png", { type: "image/png" });
+  fireEvent.change(screen.getByLabelText("Фото"), { target: { files: [photo] } });
+  fireEvent.click(screen.getByRole("button", { name: "Создать" }));
+
+  await waitFor(() => {
+    const call = mocks.api.mock.calls.find(([path, options]) => (
+      path === "/api/exercises/custom/" && options?.method === "POST"
+    ));
+    expect(call).toBeTruthy();
+    const body = call?.[1]?.body as FormData;
+    expect(body.get("name")).toBe("Мой жим");
+    expect(body.getAll("primary_muscles")).toEqual(["Грудь"]);
+    expect(body.get("equipment")).toBe("dumbbell");
+    expect(body.get("difficulty")).toBe("beginner");
+    expect(body.get("category")).toBe("strength");
+    expect(body.get("photo")).toBe(photo);
+  });
+  expect(await screen.findByRole("heading", { name: "Мой жим" })).toBeTruthy();
+});
+
+it("adds a custom catalog exercise to a program through the same wizard", async () => {
+  customExercises = [{
+    id: 41, source: "custom", name: "Мой жим", description: "Моё движение",
+    primary_muscles: ["Грудь"], target_muscles: "Грудь", equipment: "dumbbell",
+    difficulty: "beginner", category: "strength", photo_url: null,
+    has_weight: true, has_time: false, default_sets: 3, default_reps: 10,
+    default_weight: null, default_time: null, default_rest: 60,
+  }];
+  renderCatalog();
+  await screen.findByRole("heading", { name: "Мой жим" });
+  fireEvent.click(screen.getByRole("button", { name: "Добавить Мой жим в программу" }));
+  fireEvent.click(screen.getByRole("button", { name: /Основная/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Грудь/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Применить" }));
+
+  await waitFor(() => {
+    const call = mocks.api.mock.calls.find(([path, options]) => (
+      path === "/api/programs/template-exercises/" && options?.method === "POST"
+    ));
+    const payload = JSON.parse(String(call?.[1]?.body));
+    expect(payload.custom_exercise_id).toBe(41);
+    expect(payload.exercise_id).toBeUndefined();
+  });
 });

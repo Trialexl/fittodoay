@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from mimetypes import guess_type
 
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -128,6 +131,15 @@ class CustomExerciseDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         return CustomExercise.objects.filter(user=self.request.user)
+
+
+class CustomExercisePhotoView(APIView):
+    def get(self, request, pk, *args, **kwargs):
+        exercise = get_object_or_404(CustomExercise, pk=pk, user=request.user)
+        if not exercise.photo:
+            return Response(status=404)
+        content_type = guess_type(exercise.photo.name)[0] or "application/octet-stream"
+        return FileResponse(exercise.photo.open("rb"), content_type=content_type)
 
 
 # Create your views here.

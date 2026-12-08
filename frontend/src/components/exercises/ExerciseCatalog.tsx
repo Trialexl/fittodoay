@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 
 import { ExerciseInfoModal } from "@/components/exercises/ExerciseInfoModal";
@@ -34,13 +34,38 @@ type Exercise = {
   default_weight: number | null;
   default_time: number | null;
   default_rest: number | null;
+  source?: "system" | "custom";
+  customExerciseId?: number;
+  photoUrl?: string | null;
+  equipmentValue?: string;
+  difficultyValue?: string;
+  categoryValue?: string;
+};
+type CustomExercise = {
+  id: number;
+  source: "custom";
+  name: string;
+  description?: string | null;
+  target_muscles?: string | null;
+  primary_muscles: string[];
+  equipment: string;
+  difficulty: string;
+  category: string;
+  photo_url?: string | null;
+  has_weight: boolean;
+  has_time: boolean;
+  default_sets: number | null;
+  default_reps: number | null;
+  default_weight: number | null;
+  default_time: number | null;
+  default_rest: number | null;
 };
 type Folder = { id: number; name: string; is_active: boolean };
 type TemplateExercise = {
   id: number;
   sort_order?: number;
   exercise?: { id: string; name?: string } | null;
-  custom_exercise?: { name?: string } | null;
+  custom_exercise?: { id?: number; name?: string } | null;
 };
 type Template = { id: number; folder: number; name: string; template_exercises?: TemplateExercise[] };
 type FilterKey = "muscle" | "equipment" | "difficulty" | "category";
@@ -63,6 +88,27 @@ const FilterIcon = () => (
     <path d="M3 5h14M6 10h8M8 15h4" strokeLinecap="round" />
   </svg>
 );
+
+const PrivatePhoto = ({ url, token, alt }: { url: string; token: string; alt: string }) => {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    void fetch(resolveApiUrl(url), { headers: { Authorization: `Token ${token}` } })
+      .then((response) => response.ok ? response.blob() : Promise.reject(new Error("photo")))
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob);
+        if (active) setSrc(objectUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [token, url]);
+  if (!src) return <div className="flex h-48 items-center justify-center bg-primary/10 text-4xl text-primary">↗</div>;
+  return <img src={src} alt={alt} className="h-48 w-full object-contain" />;
+};
 
 const IconButton = ({ label, children, onClick, primary = false }: { label: string; children: React.ReactNode; onClick: () => void; primary?: boolean }) => (
   <button
@@ -115,6 +161,16 @@ export const ExerciseCatalog = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customDescription, setCustomDescription] = useState("");
+  const [customMuscles, setCustomMuscles] = useState<string[]>([]);
+  const [customEquipment, setCustomEquipment] = useState("");
+  const [customDifficulty, setCustomDifficulty] = useState("");
+  const [customCategory, setCustomCategory] = useState("");
+  const [customPhoto, setCustomPhoto] = useState<File | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const { data: facets } = useSWR(token ? ["/api/exercises/facets/", token] : null, ([path, auth]) => apiFetch<Facets>(path as string, { token: auth as string }));
   const exercisePath = useMemo(() => {
@@ -129,6 +185,47 @@ export const ExerciseCatalog = () => {
   const { data: exercises, isLoading } = useSWR(token ? [exercisePath, token] : null, ([path, auth]) => apiFetch<Exercise[]>(path as string, { token: auth as string }), { keepPreviousData: true, revalidateOnFocus: false });
   const { data: folders } = useSWR(token ? ["/api/programs/folders/", token] : null, ([path, auth]) => apiFetch<Folder[]>(path as string, { token: auth as string }));
   const { data: templates } = useSWR(token ? ["/api/programs/templates/", token] : null, ([path, auth]) => apiFetch<Template[]>(path as string, { token: auth as string }));
+  const { data: customExercises, mutate: mutateCustomExercises } = useSWR(
+    token ? ["/api/exercises/custom/", token] : null,
+    ([path, auth]) => apiFetch<CustomExercise[]>(path as string, { token: auth as string }),
+    { revalidateOnFocus: false },
+  );
+
+  const facetLabel = (options: Facet[] | undefined, value: string) =>
+    options?.find((option) => option.value === value)?.label ?? value;
+  const normalizedQuery = query.trim().toLocaleLowerCase("ru");
+  const customCatalog: Exercise[] = (customExercises ?? [])
+    .filter((exercise) => !normalizedQuery || `${exercise.name} ${exercise.description ?? ""}`.toLocaleLowerCase("ru").includes(normalizedQuery))
+    .filter((exercise) => !muscles.length || muscles.some((muscle) => exercise.primary_muscles.includes(muscle)))
+    .filter((exercise) => !equipment.length || equipment.includes(exercise.equipment))
+    .filter((exercise) => !difficulty.length || difficulty.includes(exercise.difficulty))
+    .filter((exercise) => !category.length || category.includes(exercise.category))
+    .map((exercise) => ({
+      id: `custom-${exercise.id}`,
+      customExerciseId: exercise.id,
+      source: "custom",
+      name: exercise.name,
+      description: exercise.description,
+      target_muscles: exercise.target_muscles,
+      primary_muscles: exercise.primary_muscles,
+      secondary_muscles: [],
+      equipment: facetLabel(facets?.equipment, exercise.equipment),
+      difficulty: facetLabel(facets?.difficulty, exercise.difficulty),
+      category: facetLabel(facets?.category, exercise.category),
+      equipmentValue: exercise.equipment,
+      difficultyValue: exercise.difficulty,
+      categoryValue: exercise.category,
+      photoUrl: exercise.photo_url,
+      images: [],
+      has_weight: exercise.has_weight,
+      has_time: exercise.has_time,
+      default_sets: exercise.default_sets,
+      default_reps: exercise.default_reps,
+      default_weight: exercise.default_weight,
+      default_time: exercise.default_time,
+      default_rest: exercise.default_rest,
+    }));
+  const catalogExercises = [...customCatalog, ...(exercises ?? [])];
 
   const selectedTemplate = templates?.find((template) => String(template.id) === templateId);
   const selectedFolder = folders?.find((folder) => String(folder.id) === folderId);
@@ -143,7 +240,11 @@ export const ExerciseCatalog = () => {
       name: item?.exercise?.name ?? item?.custom_exercise?.name ?? "Упражнение",
     };
   });
-  const alreadyAdded = Boolean(adding && existingExercises.some((item) => item.exercise?.id === adding.id));
+  const alreadyAdded = Boolean(adding && existingExercises.some((item) => (
+    adding.customExerciseId
+      ? item.custom_exercise?.id === adding.customExerciseId
+      : item.exercise?.id === adding.id
+  )));
   const filterValues: Record<FilterKey, string[]> = { muscle: muscles, equipment, difficulty, category };
   const activeFilters = ([
     ["muscle", facets?.muscles], ["equipment", facets?.equipment], ["difficulty", facets?.difficulty], ["category", facets?.category],
@@ -168,19 +269,40 @@ export const ExerciseCatalog = () => {
   const resetFilters = () => {
     setQuery(""); setMuscles([]); setEquipment([]); setDifficulty([]); setCategory([]); setLimit(PAGE_SIZE);
   };
-  const openDetails = (exercise: Exercise) => setDetail({
-    name: exercise.name,
-    sourceId: 0,
-    images: exercise.images ?? [],
-    text: [
-      exercise.difficulty && `Сложность: ${exercise.difficulty}`,
-      exercise.equipment && `Оборудование: ${exercise.equipment}`,
-      (exercise.primary_muscles?.length || exercise.target_muscles) && `Основные мышцы: ${exercise.primary_muscles?.join(", ") || exercise.target_muscles}`,
-      exercise.secondary_muscles?.length && `Дополнительные мышцы: ${exercise.secondary_muscles.join(", ")}`,
-      exercise.description || "Описание техники пока не заполнено.",
-      exercise.common_errors && `Частые ошибки:\n${exercise.common_errors}`,
-    ].filter(Boolean).join("\n\n"),
-  });
+  const openDetails = async (exercise: Exercise) => {
+    let images = exercise.images ?? [];
+    if (exercise.photoUrl && token) {
+      try {
+        const response = await fetch(resolveApiUrl(exercise.photoUrl), {
+          headers: { Authorization: `Token ${token}` },
+        });
+        if (response.ok) {
+          images = [{ order: 0, path: URL.createObjectURL(await response.blob()) }];
+        }
+      } catch {
+        // The text details remain usable when the private photo cannot be loaded.
+      }
+    }
+    setDetail({
+      name: exercise.name,
+      sourceId: 0,
+      images,
+      text: [
+        exercise.difficulty && `Сложность: ${exercise.difficulty}`,
+        exercise.equipment && `Оборудование: ${exercise.equipment}`,
+        (exercise.primary_muscles?.length || exercise.target_muscles) && `Основные мышцы: ${exercise.primary_muscles?.join(", ") || exercise.target_muscles}`,
+        exercise.secondary_muscles?.length && `Дополнительные мышцы: ${exercise.secondary_muscles.join(", ")}`,
+        exercise.description || "Описание техники пока не заполнено.",
+        exercise.common_errors && `Частые ошибки:\n${exercise.common_errors}`,
+      ].filter(Boolean).join("\n\n"),
+    });
+  };
+  const closeDetails = () => {
+    detail?.images.forEach((image) => {
+      if (image.path.startsWith("blob:")) URL.revokeObjectURL(image.path);
+    });
+    setDetail(null);
+  };
   const openAdd = (exercise: Exercise) => {
     setAdding(exercise); setFolderId(""); setTemplateId(""); setExerciseOrder([]); setError(null);
   };
@@ -209,7 +331,11 @@ export const ExerciseCatalog = () => {
       await apiFetch("/api/programs/template-exercises/", {
         method: "POST", token,
         body: JSON.stringify({
-          template: selectedTemplate.id, exercise_id: adding.id, sort_order: pendingPosition,
+          template: selectedTemplate.id,
+          ...(adding.customExerciseId
+            ? { custom_exercise_id: adding.customExerciseId }
+            : { exercise_id: adding.id }),
+          sort_order: pendingPosition,
           rep_override: adding.default_reps, set_override: adding.default_sets,
           weight_override: adding.has_weight ? adding.default_weight : null,
           time_override: adding.has_time ? adding.default_time : null,
@@ -222,12 +348,59 @@ export const ExerciseCatalog = () => {
     finally { setSaving(false); }
   };
 
+  const resetCreateForm = () => {
+    setCreateOpen(false);
+    setCustomName("");
+    setCustomDescription("");
+    setCustomMuscles([]);
+    setCustomEquipment("");
+    setCustomDifficulty("");
+    setCustomCategory("");
+    setCustomPhoto(null);
+    setCreateError(null);
+  };
+  const createCustomExercise = async () => {
+    if (!token || !customName.trim() || !customMuscles.length || !customEquipment || !customDifficulty || !customCategory) {
+      setCreateError("Заполните название, мышцы, оборудование, сложность и тип.");
+      return;
+    }
+    const body = new FormData();
+    body.set("name", customName.trim());
+    body.set("description", customDescription.trim());
+    customMuscles.forEach((value) => body.append("primary_muscles", value));
+    body.set("equipment", customEquipment);
+    body.set("difficulty", customDifficulty);
+    body.set("category", customCategory);
+    if (customPhoto) body.set("photo", customPhoto);
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const created = await apiFetch<CustomExercise>("/api/exercises/custom/", {
+        method: "POST",
+        token,
+        body,
+      });
+      await mutateCustomExercises([...(customExercises ?? []), created], { revalidate: false });
+      setNotice(`Пользовательское упражнение создано: ${created.name}`);
+      resetCreateForm();
+    } catch (caught) {
+      setCreateError(caught instanceof Error ? caught.message : "Не удалось создать упражнение");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="space-y-4 pb-8">
       <section className="rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-primary/5 p-4 shadow-sm dark:border-slate-700 dark:from-slate-900 dark:to-primary/10 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Путеводитель</p><h1 className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">База упражнений</h1></div>
-          <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{facets?.total ?? "—"}</span>
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{facets ? facets.total + (customExercises?.length ?? 0) : "—"}</span>
+            <button type="button" aria-label="Создать упражнение" onClick={() => setCreateOpen(true)} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-semibold text-white shadow-sm">
+              <PlusIcon /><span className="hidden sm:inline">Создать</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -242,16 +415,16 @@ export const ExerciseCatalog = () => {
       </section>
 
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">{notice}</div>}
-      {isLoading && !exercises ? <p className="py-10 text-center text-sm text-slate-500">Загружаем упражнения…</p> : exercises?.length ? (
+      {isLoading && !exercises ? <p className="py-10 text-center text-sm text-slate-500">Загружаем упражнения…</p> : catalogExercises.length ? (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {exercises.map((exercise) => (
+          {catalogExercises.map((exercise) => (
             <article key={exercise.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-              {exercise.images?.length ? <div className="flex h-48 snap-x snap-mandatory overflow-x-auto overscroll-x-contain bg-slate-100 [scrollbar-width:none] dark:bg-slate-800">{exercise.images.map((image, index) => <div key={`${image.path}-${index}`} className="h-full w-full shrink-0 snap-center">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={imageUrl(image.path)} alt={`${exercise.name}, изображение ${index + 1}`} className="h-full w-full object-contain" /></div>)}</div> : <div className="flex h-28 items-center justify-center bg-gradient-to-br from-primary/10 to-slate-100 text-4xl text-primary dark:to-slate-800">↗</div>}
+              {exercise.photoUrl && token ? <PrivatePhoto url={exercise.photoUrl} token={token} alt={exercise.name} /> : exercise.images?.length ? <div className="flex h-48 snap-x snap-mandatory overflow-x-auto overscroll-x-contain bg-slate-100 [scrollbar-width:none] dark:bg-slate-800">{exercise.images.map((image, index) => <div key={`${image.path}-${index}`} className="h-full w-full shrink-0 snap-center"><img src={imageUrl(image.path)} alt={`${exercise.name}, изображение ${index + 1}`} className="h-full w-full object-contain" /></div>)}</div> : <div className="flex h-28 items-center justify-center bg-gradient-to-br from-primary/10 to-slate-100 text-4xl text-primary dark:to-slate-800">↗</div>}
               {exercise.images && exercise.images.length > 1 ? <p className="-mt-6 relative z-[1] mb-2 text-center text-[11px] text-slate-500"><span className="rounded-full bg-white/80 px-2 py-1 dark:bg-slate-900/80">Листайте · {exercise.images.length}</span></p> : null}
               <div className="p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0"><h2 className="text-lg font-bold text-slate-950 dark:text-white">{exercise.name}</h2>{exercise.english_name ? <p className="truncate text-xs text-slate-400">{exercise.english_name}</p> : null}</div>
-                  <div className="flex shrink-0 gap-2"><IconButton label={`Информация: ${exercise.name}`} onClick={() => openDetails(exercise)}><InfoIcon /></IconButton><IconButton label={`Добавить ${exercise.name} в программу`} onClick={() => openAdd(exercise)} primary><PlusIcon /></IconButton></div>
+                  <div className="flex shrink-0 gap-2"><IconButton label={`Информация: ${exercise.name}`} onClick={() => void openDetails(exercise)}><InfoIcon /></IconButton><IconButton label={`Добавить ${exercise.name} в программу`} onClick={() => openAdd(exercise)} primary><PlusIcon /></IconButton></div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5 text-xs">{exercise.primary_muscles?.slice(0, 2).map((item) => <span key={item} className="rounded-full bg-primary/10 px-2 py-1 font-semibold text-primary">{item}</span>)}{exercise.equipment ? <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.equipment}</span> : null}{exercise.difficulty ? <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.difficulty}</span> : null}</div>
               </div>
@@ -261,11 +434,47 @@ export const ExerciseCatalog = () => {
       ) : <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700"><p className="font-semibold">Ничего не найдено</p><button type="button" className="mt-2 text-sm text-primary" onClick={resetFilters}>Сбросить фильтры</button></div>}
       {exercises?.length === limit && limit < (facets?.total ?? Infinity) ? <div className="text-center"><Button variant="secondary" onClick={() => setLimit((value) => value + PAGE_SIZE)}>Показать ещё</Button></div> : null}
 
+      <Modal
+        open={createOpen}
+        onClose={resetCreateForm}
+        title="Новое упражнение"
+        className="max-w-xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={resetCreateForm}>Отмена</Button>
+            <Button onClick={() => void createCustomExercise()} disabled={creating}>
+              {creating ? "Создаём…" : "Создать"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold">Название</span>
+            <input aria-label="Название" value={customName} onChange={(event) => setCustomName(event.target.value)} className="form-field w-full rounded-xl px-3 py-2.5" maxLength={150} />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold">Описание</span>
+            <textarea aria-label="Описание" value={customDescription} onChange={(event) => setCustomDescription(event.target.value)} className="form-field min-h-24 w-full rounded-xl px-3 py-2.5" />
+          </label>
+          <ChoiceGroup label="Основные мышцы" options={facets?.muscles ?? []} values={customMuscles} onToggle={(value) => setCustomMuscles((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])} />
+          <ChoiceGroup label="Оборудование" options={facets?.equipment ?? []} values={customEquipment ? [customEquipment] : []} onToggle={(value) => setCustomEquipment((current) => current === value ? "" : value)} />
+          <ChoiceGroup label="Сложность" options={facets?.difficulty ?? []} values={customDifficulty ? [customDifficulty] : []} onToggle={(value) => setCustomDifficulty((current) => current === value ? "" : value)} />
+          <ChoiceGroup label="Тип" options={facets?.category ?? []} values={customCategory ? [customCategory] : []} onToggle={(value) => setCustomCategory((current) => current === value ? "" : value)} />
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold">Фото</span>
+            <input aria-label="Фото" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setCustomPhoto(event.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <span className="block text-xs text-slate-500">JPG, PNG или WebP, до 8 МБ.</span>
+          </label>
+          {createError ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{createError}</p> : null}
+        </div>
+      </Modal>
+
       <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Фильтры" className="max-w-xl" footer={<><Button variant="secondary" onClick={resetFilters} disabled={!filtersActive}>Сбросить</Button><Button onClick={() => setFiltersOpen(false)}>Готово</Button></>}>
         <div className="space-y-5"><ChoiceGroup label="Мышцы" options={facets?.muscles ?? []} values={muscles} onToggle={(value) => toggleFilter("muscle", value)} /><ChoiceGroup label="Оборудование" options={facets?.equipment ?? []} values={equipment} onToggle={(value) => toggleFilter("equipment", value)} /><ChoiceGroup label="Сложность" options={facets?.difficulty ?? []} values={difficulty} onToggle={(value) => toggleFilter("difficulty", value)} /><ChoiceGroup label="Тип" options={facets?.category ?? []} values={category} onToggle={(value) => toggleFilter("category", value)} /></div>
       </Modal>
 
-      <ExerciseInfoModal exercise={detail} onClose={() => setDetail(null)} />
+      <ExerciseInfoModal exercise={detail} onClose={closeDetails} />
 
       <Modal
         open={Boolean(adding)}

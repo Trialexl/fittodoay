@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
+from uuid import uuid4
+
 from django.conf import settings
 from django.db import models
 
 from workouts.models import Exercise_DB
 
 User = settings.AUTH_USER_MODEL
+
+
+def custom_exercise_photo_path(instance, filename: str) -> str:
+    suffix = Path(filename).suffix.lower() or ".jpg"
+    return f"custom_exercises/{instance.user_id}/{uuid4().hex}{suffix}"
 
 
 class TimestampedModel(models.Model):
@@ -32,6 +40,11 @@ class CustomExercise(TimestampedModel):
     name = models.CharField(max_length=150)
     description = models.TextField(blank=True)
     target_muscles = models.CharField(max_length=120)
+    primary_muscles = models.JSONField(default=list, blank=True)
+    equipment = models.CharField(max_length=120, blank=True)
+    difficulty = models.CharField(max_length=120, blank=True)
+    category = models.CharField(max_length=120, blank=True)
+    photo = models.ImageField(upload_to=custom_exercise_photo_path, blank=True)
     has_weight = models.BooleanField(default=True)
     has_time = models.BooleanField(default=False)
     default_weight = models.DecimalField(
