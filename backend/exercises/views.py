@@ -27,10 +27,10 @@ class ExerciseListView(generics.ListAPIView):
         window.is_valid(raise_exception=True)
         result = search_catalog(
             query=self.request.query_params.get("q", ""),
-            muscles=self.request.query_params.get("muscles", ""),
-            equipment=self.request.query_params.get("equipment", ""),
-            difficulty=self.request.query_params.get("difficulty", ""),
-            category=self.request.query_params.get("category", ""),
+            muscles=self.request.query_params.getlist("muscles"),
+            equipment=self.request.query_params.getlist("equipment"),
+            difficulty=self.request.query_params.getlist("difficulty"),
+            category=self.request.query_params.getlist("category"),
             primary_only=self.request.query_params.get("primary_only") == "true",
             limit=window.validated_data.get("limit"),
             offset=window.validated_data["offset"],

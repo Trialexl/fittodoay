@@ -152,6 +152,12 @@ def muscle_matches(requested: str, actual: list[str]) -> bool:
     return any(alias in normalize(name) for name in actual for alias in aliases)
 
 
+def filter_values(value: str | list[str]) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value else []
+    return [item for item in value if item]
+
+
 @dataclass
 class SearchResult:
     exercises: list[Exercise_DB]
@@ -161,10 +167,10 @@ class SearchResult:
 def search_catalog(
     *,
     query: str = "",
-    muscles: str = "",
-    equipment: str = "",
-    difficulty: str = "",
-    category: str = "",
+    muscles: str | list[str] = "",
+    equipment: str | list[str] = "",
+    difficulty: str | list[str] = "",
+    category: str | list[str] = "",
     exclude_equipment: list[str] | None = None,
     primary_only: bool = False,
     limit: int | None = None,
@@ -172,9 +178,10 @@ def search_catalog(
 ) -> SearchResult:
     query_norm = normalize(query)
     query_tokens = tokens(query)
-    equipment_norm = equipment_key(equipment) if equipment else ""
-    difficulty_norm = normalize(difficulty)
-    category_norm = normalize(category)
+    muscle_filters = filter_values(muscles)
+    equipment_filters = {equipment_key(item) for item in filter_values(equipment)}
+    difficulty_filters = {normalize(item) for item in filter_values(difficulty)}
+    category_filters = {normalize(item) for item in filter_values(category)}
     excluded = {equipment_key(item) for item in (exclude_equipment or [])}
     matches = []
     for exercise in Exercise_DB.objects.all().prefetch_related("muscles"):
@@ -185,20 +192,22 @@ def search_catalog(
             if not primary_only or record.is_primary
             for name in (record.name_ru, record.name_en)
         ]
-        if muscles and not muscle_matches(muscles, muscle_names):
+        if muscle_filters and not any(
+            muscle_matches(requested, muscle_names) for requested in muscle_filters
+        ):
             continue
         actual_equipment = equipment_key(exercise.equipment_en or exercise.equipment_ru)
-        if equipment_norm and actual_equipment != equipment_norm:
+        if equipment_filters and actual_equipment not in equipment_filters:
             continue
-        if difficulty_norm and difficulty_norm not in {
+        if difficulty_filters and not difficulty_filters.intersection({
             normalize(exercise.level_en),
             normalize(exercise.level_ru),
-        }:
+        }):
             continue
-        if category_norm and category_norm not in {
+        if category_filters and not category_filters.intersection({
             normalize(exercise.category_en),
             normalize(exercise.category_ru),
-        }:
+        }):
             continue
         if actual_equipment in excluded:
             continue
@@ -243,14 +252,17 @@ def search_catalog(
             )
         )
         score -= len(name_tokens - query_tokens)
-        if muscles and muscle_matches(
-            muscles,
-            [
-                name
-                for record in records
-                if record.is_primary
-                for name in (record.name_ru, record.name_en)
-            ],
+        if muscle_filters and any(
+            muscle_matches(
+                requested,
+                [
+                    name
+                    for record in records
+                    if record.is_primary
+                    for name in (record.name_ru, record.name_en)
+                ],
+            )
+            for requested in muscle_filters
         ):
             score += 200
         matches.append((score, exercise))

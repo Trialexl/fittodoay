@@ -132,6 +132,35 @@ def test_catalog_facets_and_card_metadata_support_guide_filters():
     assert response.data[0]["primary_muscles"] == ["Грудь"]
 
 
+def test_catalog_filters_use_or_within_a_facet_and_and_between_facets():
+    user = get_user_model().objects.create_user(email="multi-filter@example.test")
+    chest_dumbbell = exercise(
+        "Chest_Dumbbell", "Жим гантелей", muscle="Грудь", equipment="dumbbell"
+    )
+    chest_dumbbell.level_en = "beginner"
+    chest_dumbbell.category_en = "strength"
+    chest_dumbbell.save()
+    triceps_cable = exercise(
+        "Triceps_Cable", "Разгибание рук", muscle="Трицепс", equipment="cable"
+    )
+    triceps_cable.level_en = "intermediate"
+    triceps_cable.category_en = "strength"
+    triceps_cable.save()
+    exercise("Legs_Barbell", "Приседания", muscle="Квадрицепсы", equipment="barbell")
+
+    client = APIClient()
+    client.force_authenticate(user=user)
+    response = client.get(
+        "/api/exercises/?muscles=Грудь&muscles=Трицепс&equipment=dumbbell&equipment=cable&category=strength"
+    )
+
+    assert response.status_code == 200
+    assert {item["id"] for item in response.data} == {
+        chest_dumbbell.pk,
+        triceps_cable.pk,
+    }
+
+
 def test_paging_preserves_total_and_validates_window(catalog):
     user = get_user_model().objects.create_user(email="window@example.test")
     tools = ProgramReadTools(user)

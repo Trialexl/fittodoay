@@ -16,7 +16,10 @@ beforeEach(() => {
   mocks.api.mockReset().mockImplementation(async (path: string, options?: { method?: string }) => {
     if (path === "/api/exercises/facets/") return {
       total: 1,
-      equipment: [{ value: "dumbbell", label: "Гантели", count: 1 }],
+      equipment: [
+        { value: "dumbbell", label: "Гантели", count: 1 },
+        { value: "cable", label: "Блок", count: 1 },
+      ],
       difficulty: [{ value: "beginner", label: "Начальный", count: 1 }],
       category: [{ value: "strength", label: "Силовые", count: 1 }],
       muscles: [{ value: "Грудь", label: "Грудь", count: 1 }],
@@ -55,9 +58,13 @@ it("keeps filters compact and uses the existing scrollable information gallery",
 
   fireEvent.click(screen.getByRole("button", { name: "Открыть фильтры" }));
   fireEvent.click(await screen.findByRole("button", { name: /Гантели/ }));
-  await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path.includes("equipment=dumbbell"))).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: /Блок/ }));
+  await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => (
+    path.includes("equipment=dumbbell") && path.includes("equipment=cable")
+  ))).toBe(true));
   fireEvent.click(screen.getByRole("button", { name: "Готово" }));
   expect(screen.getByRole("button", { name: "Гантели ×" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Блок ×" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Информация: Жим гантелей" }));
   expect(await screen.findByRole("dialog", { name: "Жим гантелей" })).toBeTruthy();

@@ -76,18 +76,18 @@ const IconButton = ({ label, children, onClick, primary = false }: { label: stri
   </button>
 );
 
-const ChoiceGroup = ({ label, options, value, onChange }: { label: string; options: Facet[]; value: string; onChange: (value: string) => void }) => (
+const ChoiceGroup = ({ label, options, values, onToggle }: { label: string; options: Facet[]; values: string[]; onToggle: (value: string) => void }) => (
   <fieldset className="space-y-2">
     <legend className="text-sm font-bold text-slate-900 dark:text-slate-100">{label}</legend>
     <div className="flex flex-wrap gap-2">
       {options.map((option) => {
-        const selected = value === option.value;
+        const selected = values.includes(option.value);
         return (
           <button
             key={option.value}
             type="button"
             aria-pressed={selected}
-            onClick={() => onChange(selected ? "" : option.value)}
+            onClick={() => onToggle(option.value)}
             className={`rounded-full border px-3 py-2 text-sm transition ${selected ? "border-primary bg-primary/15 font-semibold text-primary ring-1 ring-primary" : "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"}`}
           >
             {option.label} <span className="opacity-60">· {option.count}</span>
@@ -101,10 +101,10 @@ const ChoiceGroup = ({ label, options, value, onChange }: { label: string; optio
 export const ExerciseCatalog = () => {
   const { token } = useAuth();
   const [query, setQuery] = useState("");
-  const [muscle, setMuscle] = useState("");
-  const [equipment, setEquipment] = useState("");
-  const [difficulty, setDifficulty] = useState("");
-  const [category, setCategory] = useState("");
+  const [muscles, setMuscles] = useState<string[]>([]);
+  const [equipment, setEquipment] = useState<string[]>([]);
+  const [difficulty, setDifficulty] = useState<string[]>([]);
+  const [category, setCategory] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [detail, setDetail] = useState<ExerciseInfoState | null>(null);
@@ -120,12 +120,12 @@ export const ExerciseCatalog = () => {
   const exercisePath = useMemo(() => {
     const params = new URLSearchParams({ limit: String(limit), offset: "0" });
     if (query.trim()) params.set("q", query.trim());
-    if (muscle) params.set("muscles", muscle);
-    if (equipment) params.set("equipment", equipment);
-    if (difficulty) params.set("difficulty", difficulty);
-    if (category) params.set("category", category);
+    muscles.forEach((value) => params.append("muscles", value));
+    equipment.forEach((value) => params.append("equipment", value));
+    difficulty.forEach((value) => params.append("difficulty", value));
+    category.forEach((value) => params.append("category", value));
     return `/api/exercises/?${params.toString()}`;
-  }, [category, difficulty, equipment, limit, muscle, query]);
+  }, [category, difficulty, equipment, limit, muscles, query]);
   const { data: exercises, isLoading } = useSWR(token ? [exercisePath, token] : null, ([path, auth]) => apiFetch<Exercise[]>(path as string, { token: auth as string }), { keepPreviousData: true, revalidateOnFocus: false });
   const { data: folders } = useSWR(token ? ["/api/programs/folders/", token] : null, ([path, auth]) => apiFetch<Folder[]>(path as string, { token: auth as string }));
   const { data: templates } = useSWR(token ? ["/api/programs/templates/", token] : null, ([path, auth]) => apiFetch<Template[]>(path as string, { token: auth as string }));
@@ -144,22 +144,29 @@ export const ExerciseCatalog = () => {
     };
   });
   const alreadyAdded = Boolean(adding && existingExercises.some((item) => item.exercise?.id === adding.id));
-  const filterValues: Record<FilterKey, string> = { muscle, equipment, difficulty, category };
+  const filterValues: Record<FilterKey, string[]> = { muscle: muscles, equipment, difficulty, category };
   const activeFilters = ([
     ["muscle", facets?.muscles], ["equipment", facets?.equipment], ["difficulty", facets?.difficulty], ["category", facets?.category],
   ] as [FilterKey, Facet[] | undefined][]).flatMap(([key, options]) => {
-    const value = filterValues[key];
-    const match = options?.find((option) => option.value === value);
-    return match ? [{ key, label: match.label }] : [];
+    return filterValues[key].flatMap((value) => {
+      const match = options?.find((option) => option.value === value);
+      return match ? [{ key, value, label: match.label }] : [];
+    });
   });
   const filtersActive = Boolean(query || activeFilters.length);
 
-  const setFilter = (key: FilterKey, value: string) => {
-    ({ muscle: setMuscle, equipment: setEquipment, difficulty: setDifficulty, category: setCategory }[key])(value);
+  const updateFilter = (key: FilterKey, update: (values: string[]) => string[]) => {
+    const setter = ({ muscle: setMuscles, equipment: setEquipment, difficulty: setDifficulty, category: setCategory }[key]);
+    setter(update);
     setLimit(PAGE_SIZE);
   };
+  const toggleFilter = (key: FilterKey, value: string) => updateFilter(
+    key,
+    (values) => values.includes(value) ? values.filter((item) => item !== value) : [...values, value],
+  );
+  const removeFilter = (key: FilterKey, value: string) => updateFilter(key, (values) => values.filter((item) => item !== value));
   const resetFilters = () => {
-    setQuery(""); setMuscle(""); setEquipment(""); setDifficulty(""); setCategory(""); setLimit(PAGE_SIZE);
+    setQuery(""); setMuscles([]); setEquipment([]); setDifficulty([]); setCategory([]); setLimit(PAGE_SIZE);
   };
   const openDetails = (exercise: Exercise) => setDetail({
     name: exercise.name,
@@ -231,7 +238,7 @@ export const ExerciseCatalog = () => {
             <FilterIcon />{activeFilters.length ? <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-[11px] font-bold leading-5 text-white">{activeFilters.length}</span> : null}
           </button>
         </div>
-        {activeFilters.length ? <div className="mt-2 flex gap-2 overflow-x-auto pb-1">{activeFilters.map((filter) => <button key={filter.key} type="button" onClick={() => setFilter(filter.key, "")} className="shrink-0 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">{filter.label} ×</button>)}</div> : null}
+        {activeFilters.length ? <div className="mt-2 flex gap-2 overflow-x-auto pb-1">{activeFilters.map((filter) => <button key={`${filter.key}-${filter.value}`} type="button" onClick={() => removeFilter(filter.key, filter.value)} className="shrink-0 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">{filter.label} ×</button>)}</div> : null}
       </section>
 
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">{notice}</div>}
@@ -255,7 +262,7 @@ export const ExerciseCatalog = () => {
       {exercises?.length === limit && limit < (facets?.total ?? Infinity) ? <div className="text-center"><Button variant="secondary" onClick={() => setLimit((value) => value + PAGE_SIZE)}>Показать ещё</Button></div> : null}
 
       <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Фильтры" className="max-w-xl" footer={<><Button variant="secondary" onClick={resetFilters} disabled={!filtersActive}>Сбросить</Button><Button onClick={() => setFiltersOpen(false)}>Готово</Button></>}>
-        <div className="space-y-5"><ChoiceGroup label="Мышцы" options={facets?.muscles ?? []} value={muscle} onChange={(value) => setFilter("muscle", value)} /><ChoiceGroup label="Оборудование" options={facets?.equipment ?? []} value={equipment} onChange={(value) => setFilter("equipment", value)} /><ChoiceGroup label="Сложность" options={facets?.difficulty ?? []} value={difficulty} onChange={(value) => setFilter("difficulty", value)} /><ChoiceGroup label="Тип" options={facets?.category ?? []} value={category} onChange={(value) => setFilter("category", value)} /></div>
+        <div className="space-y-5"><ChoiceGroup label="Мышцы" options={facets?.muscles ?? []} values={muscles} onToggle={(value) => toggleFilter("muscle", value)} /><ChoiceGroup label="Оборудование" options={facets?.equipment ?? []} values={equipment} onToggle={(value) => toggleFilter("equipment", value)} /><ChoiceGroup label="Сложность" options={facets?.difficulty ?? []} values={difficulty} onToggle={(value) => toggleFilter("difficulty", value)} /><ChoiceGroup label="Тип" options={facets?.category ?? []} values={category} onToggle={(value) => toggleFilter("category", value)} /></div>
       </Modal>
 
       <ExerciseInfoModal exercise={detail} onClose={() => setDetail(null)} />
