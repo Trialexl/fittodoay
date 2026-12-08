@@ -31,7 +31,15 @@ beforeEach(() => {
       default_sets: 3, default_reps: 10, default_weight: 12, default_time: null, default_rest: 60,
     }];
     if (path === "/api/programs/folders/") return [{ id: 7, name: "Основная", is_active: true }];
-    if (path === "/api/programs/templates/") return [{ id: 9, folder: 7, name: "Грудь", template_exercises: [] }];
+    if (path === "/api/programs/templates/") return [{
+      id: 9,
+      folder: 7,
+      name: "Грудь",
+      template_exercises: [
+        { id: 31, sort_order: 1, exercise: { id: "Bench_Press", name: "Жим лёжа" } },
+        { id: 32, sort_order: 2, exercise: { id: "Push_Up", name: "Отжимания" } },
+      ],
+    }];
     if (path === "/api/programs/template-exercises/" && options?.method === "POST") return { id: 20 };
     return [];
   });
@@ -58,24 +66,35 @@ it("keeps filters compact and uses the existing scrollable information gallery",
   expect(screen.getByAltText("Жим гантелей — шаг 2")).toBeTruthy();
 });
 
-it("adds an exercise only after program, day and order are selected", async () => {
+it("uses a three-step wizard and reuses the draggable exercise list", async () => {
   renderCatalog();
   await screen.findByRole("heading", { name: "Жим гантелей" });
   fireEvent.click(screen.getByRole("button", { name: "Добавить Жим гантелей в программу" }));
 
-  const apply = await screen.findByRole("button", { name: "Применить" });
-  expect((apply as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: "Применить" })).toBeNull();
+  expect(screen.getByText("1. Программа")).toBeTruthy();
+  expect(screen.queryByText("2. День")).toBeNull();
+
   fireEvent.click(screen.getByRole("button", { name: /Основная/ }));
-  expect((apply as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("Программа: Основная")).toBeTruthy();
+  expect(screen.getByText("2. День")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Основная/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Назад" })).toBeTruthy();
+
   fireEvent.click(screen.getByRole("button", { name: /Грудь/ }));
-  expect(screen.getByText("3. Порядок")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /В начало/ }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("День: Грудь")).toBeTruthy();
+  expect(screen.getByText("3. Порядок упражнений")).toBeTruthy();
+  expect(screen.getByText("Жим лёжа")).toBeTruthy();
+  expect(screen.getByText("Отжимания")).toBeTruthy();
+  expect(screen.getAllByText("Жим гантелей").length).toBeGreaterThan(1);
+  expect(screen.getByRole("button", { name: "Перетащить Жим гантелей" })).toBeTruthy();
+  const apply = screen.getByRole("button", { name: "Применить" });
   expect((apply as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(apply);
 
   await waitFor(() => expect(mocks.api).toHaveBeenCalledWith(
     "/api/programs/template-exercises/",
-    expect.objectContaining({ method: "POST", token: "test", body: expect.stringContaining('"sort_order":1') }),
+    expect.objectContaining({ method: "POST", token: "test", body: expect.stringContaining('"sort_order":3') }),
   ));
   expect(await screen.findByText("Упражнение добавлено: Основная → Грудь")).toBeTruthy();
 });

@@ -1,10 +1,12 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 
 import { ExerciseInfoModal } from "@/components/exercises/ExerciseInfoModal";
 import { ExerciseInfoState } from "@/components/exercises/exerciseInfo";
+import { SortableExerciseList, SortableExerciseItem } from "@/components/programs/SortableExerciseList";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { apiFetch, resolveApiUrl } from "@/lib/api";
@@ -109,7 +111,7 @@ export const ExerciseCatalog = () => {
   const [adding, setAdding] = useState<Exercise | null>(null);
   const [folderId, setFolderId] = useState("");
   const [templateId, setTemplateId] = useState("");
-  const [sortOrder, setSortOrder] = useState("");
+  const [exerciseOrder, setExerciseOrder] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -133,6 +135,14 @@ export const ExerciseCatalog = () => {
   const folderTemplates = (templates ?? []).filter((template) => String(template.folder) === folderId);
   const programFolders = (folders ?? []).filter((folder) => (templates ?? []).some((template) => template.folder === folder.id));
   const existingExercises = [...(selectedTemplate?.template_exercises ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  const wizardItems: SortableExerciseItem[] = exerciseOrder.map((id) => {
+    if (id === -1) return { id, name: adding?.name ?? "Новое упражнение" };
+    const item = existingExercises.find((exercise) => exercise.id === id);
+    return {
+      id,
+      name: item?.exercise?.name ?? item?.custom_exercise?.name ?? "Упражнение",
+    };
+  });
   const alreadyAdded = Boolean(adding && existingExercises.some((item) => item.exercise?.id === adding.id));
   const filterValues: Record<FilterKey, string> = { muscle, equipment, difficulty, category };
   const activeFilters = ([
@@ -165,25 +175,34 @@ export const ExerciseCatalog = () => {
     ].filter(Boolean).join("\n\n"),
   });
   const openAdd = (exercise: Exercise) => {
-    setAdding(exercise); setFolderId(""); setTemplateId(""); setSortOrder(""); setError(null);
+    setAdding(exercise); setFolderId(""); setTemplateId(""); setExerciseOrder([]); setError(null);
   };
-  const selectFolder = (id: number) => { setFolderId(String(id)); setTemplateId(""); setSortOrder(""); setError(null); };
+  const selectFolder = (id: number) => { setFolderId(String(id)); setTemplateId(""); setExerciseOrder([]); setError(null); };
   const selectTemplate = (template: Template) => {
     setTemplateId(String(template.id));
-    setSortOrder(String((template.template_exercises?.length ?? 0) + 1));
+    const orderedIds = [...(template.template_exercises ?? [])]
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      .map((item) => item.id);
+    setExerciseOrder([...orderedIds, -1]);
     setError(null);
   };
-  const closeAdd = () => { setAdding(null); setFolderId(""); setTemplateId(""); setSortOrder(""); setError(null); };
+  const goBack = () => {
+    if (templateId) { setTemplateId(""); setExerciseOrder([]); }
+    else setFolderId("");
+    setError(null);
+  };
+  const closeAdd = () => { setAdding(null); setFolderId(""); setTemplateId(""); setExerciseOrder([]); setError(null); };
 
   const addToProgram = async () => {
-    if (!token || !adding || !selectedTemplate || !sortOrder) { setError("Выберите программу, день и позицию"); return; }
+    const pendingPosition = exerciseOrder.indexOf(-1) + 1;
+    if (!token || !adding || !selectedTemplate || pendingPosition < 1) { setError("Выберите программу и день"); return; }
     if (alreadyAdded) { setError("Это упражнение уже есть в выбранном дне"); return; }
     setSaving(true); setError(null);
     try {
       await apiFetch("/api/programs/template-exercises/", {
         method: "POST", token,
         body: JSON.stringify({
-          template: selectedTemplate.id, exercise_id: adding.id, sort_order: Number(sortOrder),
+          template: selectedTemplate.id, exercise_id: adding.id, sort_order: pendingPosition,
           rep_override: adding.default_reps, set_override: adding.default_sets,
           weight_override: adding.has_weight ? adding.default_weight : null,
           time_override: adding.has_time ? adding.default_time : null,
@@ -241,11 +260,77 @@ export const ExerciseCatalog = () => {
 
       <ExerciseInfoModal exercise={detail} onClose={() => setDetail(null)} />
 
-      <Modal open={Boolean(adding)} onClose={closeAdd} title="Добавить упражнение" description={adding?.name} className="max-w-xl" footer={<><Button variant="secondary" onClick={closeAdd}>Отмена</Button><Button onClick={() => void addToProgram()} disabled={saving || !folderId || !templateId || !sortOrder || alreadyAdded}>{saving ? "Добавляем…" : "Применить"}</Button></>}>
-        <div className="space-y-6">
-          <fieldset><legend className="mb-2 text-sm font-bold">1. Программа</legend><div className="grid gap-2 sm:grid-cols-2">{programFolders.map((folder) => <button key={folder.id} type="button" aria-pressed={folderId === String(folder.id)} onClick={() => selectFolder(folder.id)} className={`rounded-xl border p-3 text-left transition ${folderId === String(folder.id) ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}><span className="font-semibold">{folder.name}</span><span className="mt-1 block text-xs text-slate-500">{(templates ?? []).filter((template) => template.folder === folder.id).length} дн.</span></button>)}</div>{!programFolders.length ? <p className="text-sm text-slate-500">Сначала создайте программу и тренировочный день.</p> : null}</fieldset>
-          {folderId ? <fieldset><legend className="mb-2 text-sm font-bold">2. День</legend><div className="grid gap-2 sm:grid-cols-2">{folderTemplates.map((template) => <button key={template.id} type="button" aria-pressed={templateId === String(template.id)} onClick={() => selectTemplate(template)} className={`rounded-xl border p-3 text-left transition ${templateId === String(template.id) ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}><span className="font-semibold">{template.name}</span><span className="mt-1 block text-xs text-slate-500">{template.template_exercises?.length ?? 0} упр.</span></button>)}</div></fieldset> : null}
-          {selectedTemplate ? <fieldset><legend className="mb-2 text-sm font-bold">3. Порядок</legend><div className="space-y-2">{Array.from({ length: existingExercises.length + 1 }, (_, index) => { const position = index + 1; const after = index === 0 ? "В начало" : `После: ${existingExercises[index - 1]?.exercise?.name ?? existingExercises[index - 1]?.custom_exercise?.name ?? `упражнения ${index}`}`; return <button key={position} type="button" aria-pressed={sortOrder === String(position)} onClick={() => setSortOrder(String(position))} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${sortOrder === String(position) ? "border-primary bg-primary/10 ring-1 ring-primary" : "border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800"}`}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold dark:bg-slate-700">{position}</span><span className="text-sm font-medium">{after}</span></button>; })}</div></fieldset> : null}
+      <Modal
+        open={Boolean(adding)}
+        onClose={closeAdd}
+        title="Добавить упражнение"
+        description={adding?.name}
+        className="max-w-xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeAdd}>Отмена</Button>
+            {selectedTemplate ? (
+              <Button
+                onClick={() => void addToProgram()}
+                disabled={saving || !exerciseOrder.includes(-1) || alreadyAdded}
+              >
+                {saving ? "Добавляем…" : "Применить"}
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {(selectedFolder || selectedTemplate) ? (
+            <div className="rounded-xl bg-slate-100 px-3 py-2 text-sm dark:bg-slate-800">
+              {selectedFolder ? <p className="font-semibold text-slate-800 dark:text-slate-100">Программа: {selectedFolder.name}</p> : null}
+              {selectedTemplate ? <p className="mt-0.5 text-slate-600 dark:text-slate-300">День: {selectedTemplate.name}</p> : null}
+            </div>
+          ) : null}
+
+          {folderId ? (
+            <button type="button" aria-label="Назад" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl px-2 py-2 text-sm font-semibold text-primary hover:bg-primary/10">
+              <span aria-hidden="true">←</span> Назад
+            </button>
+          ) : null}
+
+          {!folderId ? (
+            <fieldset>
+              <legend className="mb-3 text-base font-bold">1. Программа</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {programFolders.map((folder) => (
+                  <button key={folder.id} type="button" onClick={() => selectFolder(folder.id)} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-primary dark:border-slate-700 dark:bg-slate-800">
+                    <span className="font-semibold">{folder.name}</span>
+                    <span className="mt-1 block text-xs text-slate-500">{(templates ?? []).filter((template) => template.folder === folder.id).length} дн.</span>
+                  </button>
+                ))}
+              </div>
+              {!programFolders.length ? <p className="text-sm text-slate-500">Сначала создайте программу и тренировочный день.</p> : null}
+            </fieldset>
+          ) : null}
+
+          {folderId && !templateId ? (
+            <fieldset>
+              <legend className="mb-3 text-base font-bold">2. День</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {folderTemplates.map((template) => (
+                  <button key={template.id} type="button" onClick={() => selectTemplate(template)} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-primary dark:border-slate-700 dark:bg-slate-800">
+                    <span className="font-semibold">{template.name}</span>
+                    <span className="mt-1 block text-xs text-slate-500">{template.template_exercises?.length ?? 0} упр.</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+
+          {selectedTemplate ? (
+            <fieldset>
+              <legend className="text-base font-bold">3. Порядок упражнений</legend>
+              <p className="mt-1 text-xs text-slate-500">Новое упражнение добавлено в конец. Удерживайте ≡ и перетащите его при необходимости.</p>
+              <SortableExerciseList items={wizardItems} onReorder={setExerciseOrder} />
+            </fieldset>
+          ) : null}
+
           {alreadyAdded ? <p className="text-sm text-amber-700 dark:text-amber-300">Это упражнение уже есть в выбранном дне.</p> : null}
           {error ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{error}</p> : null}
         </div>

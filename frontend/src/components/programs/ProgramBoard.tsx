@@ -2,17 +2,6 @@
 
 import { ComponentProps, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import {
-  DndContext,
-  closestCenter,
-  DragEndEvent,
-  MouseSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import useSWR, { useSWRConfig } from "swr";
 import { useRouter } from "next/navigation";
 
@@ -31,6 +20,7 @@ import {
 } from "@/components/exercises/exerciseInfo";
 import { useTheme } from "@/state/ThemeContext";
 import { ProgramNavigator } from "./ProgramNavigator";
+import { SortableExerciseList } from "./SortableExerciseList";
 import { DayActivitySwitch } from "@/components/programs/DayActivitySwitch";
 import { TemplateEditor } from "@/components/templates/TemplateEditor";
 
@@ -820,8 +810,12 @@ const TemplateCard = ({
       className={`overflow-hidden transition-[max-height,opacity] duration-500 ease-out ${expanded ? "max-h-[800px] opacity-100" : "max-h-0 opacity-0"}`}
     >
       {expanded && (
-        <TemplateExerciseList
-          items={template.template_exercises ?? []}
+        <SortableExerciseList
+          items={(template.template_exercises ?? []).map((exercise) => ({
+            id: exercise.id,
+            name: exercise.exercise?.name ?? exercise.custom_exercise?.name ?? "Упражнение",
+            inactive: !(exercise.is_active ?? true),
+          }))}
           emptyMessage="Упражнений пока нет."
           onEdit={onEditExercise}
           onReorder={onReorderExercises}
@@ -830,107 +824,6 @@ const TemplateCard = ({
       )}
     </div>
   </div>
-  );
-};
-
-const TemplateExerciseList = ({
-  items,
-  emptyMessage,
-  onEdit,
-  onReorder,
-  disabled = false,
-}: {
-  items: TemplateExerciseSummary[];
-  emptyMessage?: string;
-  onEdit: (exerciseId: number) => void;
-  onReorder: (orderedIds: number[]) => void;
-  disabled?: boolean;
-}) => {
-  const [orderedItems, setOrderedItems] = useState(items);
-  useEffect(() => {
-    setOrderedItems(items);
-  }, [items]);
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
-  );
-  if (!items.length) {
-    return <p className="mt-3 text-xs text-slate-400">{emptyMessage ?? "Нет упражнений"}</p>;
-  }
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      onDragEnd={(event: DragEndEvent) => {
-        const { active, over } = event;
-        if (!over || active.id === over.id) return;
-        const activeIndex = orderedItems.findIndex((item) => item.id === Number(active.id));
-        const overIndex = orderedItems.findIndex((item) => item.id === Number(over.id));
-        if (activeIndex === -1 || overIndex === -1) return;
-        const newItems = arrayMove(orderedItems, activeIndex, overIndex);
-        setOrderedItems(newItems);
-        onReorder(newItems.map((item) => item.id));
-      }}
-    >
-      <SortableContext items={orderedItems.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-        <div className="mt-3 space-y-2">
-          {orderedItems.map((exercise) => (
-            <SortableExerciseRow
-              key={exercise.template_exercise_id || exercise.id}
-              exercise={exercise}
-              disabled={disabled}
-              onEdit={onEdit}
-            />
-          ))}
-        </div>
-      </SortableContext>
-    </DndContext>
-  );
-};
-
-const SortableExerciseRow = ({
-  exercise,
-  onEdit,
-  disabled,
-}: {
-  exercise: TemplateExerciseSummary;
-  onEdit: (exerciseId: number) => void;
-  disabled: boolean;
-}) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: exercise.id,
-    disabled,
-  });
-  const isActive = exercise.is_active ?? true;
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={clsx(
-        "flex items-center justify-between rounded-2xl border px-3 py-2",
-        isDragging ? "border-primary bg-white shadow-lg" : "border-slate-100 bg-white",
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className="text-slate-400 transition hover:text-slate-600 touch-none"
-          {...attributes}
-          {...listeners}
-        >
-          ≡
-        </button>
-        <p className={clsx("text-sm font-medium", isActive ? "text-slate-800" : "text-slate-400") }>
-          {exercise.exercise?.name ?? exercise.custom_exercise?.name ?? "Упражнение"}
-          {!isActive && <span className="ml-2 text-[11px] uppercase tracking-wide">не активен</span>}
-        </p>
-      </div>
-      <IconButton label="Редактировать" icon={<EditIcon />} onClick={() => onEdit(exercise.id)} />
-    </div>
   );
 };
 
