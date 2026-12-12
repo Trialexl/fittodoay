@@ -123,16 +123,29 @@ class Api(private val baseUrl: String = BuildConfig.SERVER_URL,
 
     suspend fun uploadFiles(path: String, field: String, files: List<UploadFile>): Any {
         require(files.isNotEmpty())
+        return multipart(path, files = files.map { field to it })
+    }
+
+    suspend fun multipart(
+        path: String,
+        method: String = "POST",
+        fields: List<Pair<String, String>> = emptyList(),
+        files: List<Pair<String, UploadFile>> = emptyList(),
+    ): Any {
+        require(fields.isNotEmpty() || files.isNotEmpty())
         val accountToken = token()
         repeat(4) { attempt ->
             try {
                 val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
-                    files.forEach { addFormDataPart(field, it.name, it.file.asRequestBody(it.mime.toMediaType())) }
+                    fields.forEach { (name, value) -> addFormDataPart(name, value) }
+                    files.forEach { (field, upload) ->
+                        addFormDataPart(field, upload.name, upload.file.asRequestBody(upload.mime.toMediaType()))
+                    }
                 }.build()
-                val result = execute(path, "POST", body, accountToken)
+                val result = execute(path, method, body, accountToken)
                 if (token() != accountToken) throw CancellationException("Account changed")
                 if (accountToken.isNotEmpty() && token() == accountToken && isLocalDataPath(path)) {
-                    withContext(Dispatchers.IO) { storage?.invoke()?.recordMutation(path, "POST", null, result) }
+                    withContext(Dispatchers.IO) { storage?.invoke()?.recordMutation(path, method, null, result) }
                 }
                 return result
             } catch (error: javax.net.ssl.SSLHandshakeException) {

@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 
 @Composable fun ProgramsScreen(model: AppModel) {
+    var catalogOpen by rememberSaveable { mutableStateOf(false) }
     var editFolder by remember { mutableStateOf<JSONObject?>(null) }
     var editDay by remember { mutableStateOf<JSONObject?>(null) }
     var editExercise by remember { mutableStateOf<JSONObject?>(null) }
@@ -27,6 +28,10 @@ import java.time.LocalDate
     var deletePath by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<JSONObject?>(null) }
     var chat by remember { mutableStateOf(false) }
+    if (catalogOpen) {
+        ExerciseCatalogScreen(model) { catalogOpen = false }
+        return
+    }
     val modern = true
     var selectedFolder by rememberSaveable { mutableIntStateOf(0) }
     val folderIds = model.folders.map { it.optInt("id") }.toSet()
@@ -45,6 +50,8 @@ import java.time.LocalDate
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface)) { Text("Создать с помощником", maxLines = 2, style = MaterialTheme.typography.labelMedium) }
             Button(onClick = { editFolder = JSONObject() }, modifier = itemModifier, enabled = !model.busy,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) { Text("Новая программа", maxLines = 2, style = MaterialTheme.typography.labelMedium) }
+            OutlinedButton(onClick = { catalogOpen = true }, modifier = itemModifier,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)) { Text("База упражнений", maxLines = 2, style = MaterialTheme.typography.labelMedium) }
         }
         if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { programActions(Modifier.fillMaxWidth()) }
         else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { programActions(Modifier.weight(1f)) }
@@ -54,7 +61,7 @@ import java.time.LocalDate
             ModernProgramFolder(model, folder, { editFolder = folder }, { editDay = obj("folder" to folder.getInt("id")) },
                 { chat = true; model.openChat(folder.getInt("id")) }, { editDay = it },
                 { day, exercise -> exerciseTemplate = day.getInt("id"); editExercise = exercise },
-                { day -> exerciseTemplate = day.getInt("id"); editExercise = JSONObject(); model.loadCatalog() },
+                { day -> exerciseTemplate = day.getInt("id"); editExercise = JSONObject(); model.loadExerciseCatalog(limit = 100) },
                 { info = it }, { deletePath = it })
         }
         if (!modern) model.folders.filter { !modern || it.optInt("id") == selectedId }.forEach { folder ->
@@ -147,7 +154,7 @@ fun scheduleLabel(day: JSONObject): String {
 @Composable fun ExerciseDialog(exercise: JSONObject, template: Int, model: AppModel, dismiss: () -> Unit) {
     val initial = exercise.optJSONObject("exercise") ?: exercise.optJSONObject("custom_exercise")
     var source by remember { mutableStateOf(initial) }
-    var custom by remember { mutableStateOf(exercise.optJSONObject("custom_exercise") != null) }
+    var selectedSource by remember { mutableStateOf(if (exercise.optJSONObject("custom_exercise") != null) CatalogSource.Custom else CatalogSource.System) }
     var query by rememberSaveable { mutableStateOf("") }
     var makeCustom by remember { mutableStateOf(false) }
     var reps by remember { mutableStateOf(exercise.text("rep_override", initial?.text("default_reps", "10") ?: "10")) }
@@ -162,13 +169,11 @@ fun scheduleLabel(day: JSONObject): String {
             model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (source == null) {
                 Field("Поиск в каталоге", query, { query = it })
-                TextButton(onClick = { model.loadCatalog(query) }, enabled = !model.catalogLoading) { Text("Найти") }
+                TextButton(onClick = { model.loadExerciseCatalog(CatalogFilters(query = query), limit = 100) }, enabled = !model.catalogLoading) { Text("Найти") }
                 Box(Modifier.fillMaxWidth().height(3.dp)) { if (model.catalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                Choices("Каталог", if (custom) "custom" else "system", listOf("system" to "Общие", "custom" to "Мои")) { custom = it == "custom"; if (custom) model.loadCustomExercises() }
                 TextButton(onClick = { makeCustom = true }) { Text("Создать своё упражнение") }
-                if (!custom && model.catalog.size > 50) Text("Показаны первые 50 упражнений. Уточните поиск, чтобы найти нужное.")
-                (if (custom) model.customExercises else model.catalog).take(50).forEach { candidate ->
-                    TextButton(onClick = { source = candidate; reps = candidate.text("default_reps", "10"); sets = candidate.text("default_sets", "3"); weight = candidate.text("default_weight", "0"); time = candidate.text("default_time", "30"); rest = candidate.text("default_rest", "60") }) { Text(candidate.text("name")) }
+                mergeCatalog(model.catalog, model.customExercises, CatalogFilters(query = query)).take(50).forEach { candidate ->
+                    TextButton(onClick = { selectedSource = candidate.source; source = candidate.value; reps = candidate.value.text("default_reps", "10"); sets = candidate.value.text("default_sets", "3"); weight = candidate.value.text("default_weight", "0"); time = candidate.value.text("default_time", "30"); rest = candidate.value.text("default_rest", "60") }) { Text(candidate.value.text("name")) }
                 }
             } else {
                 Text(source!!.text("name"), style = MaterialTheme.typography.titleMedium)
@@ -183,31 +188,17 @@ fun scheduleLabel(day: JSONObject): String {
     }, confirmButton = { TextButton(onClick = {
         val chosen = source ?: return@TextButton
         model.save("/api/programs/template-exercises/", obj("template" to template,
-            (if (custom) "custom_exercise_id" else "exercise_id") to chosen.get("id"),
+            (if (selectedSource == CatalogSource.Custom) "custom_exercise_id" else "exercise_id") to chosen.get("id"),
             "set_override" to sets.toIntOrNull(), "rep_override" to reps.toIntOrNull(),
             "weight_override" to weight.replace(',', '.').toDoubleOrNull(), "time_override" to time.toIntOrNull(),
             "rest_override" to rest.toIntOrNull(), "note" to note, "is_active" to active), exercise.opt("id"), dismiss)
     }, enabled = source != null && !model.busy && (sets.toIntOrNull() ?: 0) > 0) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } })
-    if (makeCustom) CustomExerciseDialog(model) { makeCustom = false }
+    if (makeCustom) CatalogCustomExerciseDialog(model, model.catalogFacets, { created ->
+        selectedSource = CatalogSource.Custom; source = created; makeCustom = false
+    }, { makeCustom = false })
 }
 
-@Composable fun CustomExerciseDialog(model: AppModel, dismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }; var description by remember { mutableStateOf("") }; var muscles by remember { mutableStateOf("") }
-    var weight by remember { mutableStateOf(true) }; var time by remember { mutableStateOf(false) }
-    AlertDialog(containerColor = popupSurfaceColor(), onDismissRequest = dismiss, title = { Text("Своё упражнение") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Field("Название", name, { name = it }); Field("Описание", description, { description = it }); Field("Мышцы", muscles, { muscles = it })
-        Row { Checkbox(weight, { weight = it }); Text("С весом", Modifier.padding(top = 12.dp)) }; Row { Checkbox(time, { time = it }); Text("На время", Modifier.padding(top = 12.dp)) }
-    } }, confirmButton = { TextButton(onClick = { model.run {
-        val created = model.api.call("/api/exercises/custom/", "POST", obj("name" to name, "description" to description, "target_muscles" to muscles,
-            "has_weight" to weight, "has_time" to time, "default_sets" to 3, "default_reps" to 10, "default_rest" to 60)) as JSONObject
-        model.customExercises = listOf(created) + model.customExercises.filter { it.optInt("id") != created.optInt("id") }
-        dismiss()
-        model.customExercises = model.api.call("/api/exercises/custom/").rows()
-    } }, enabled = name.isNotBlank() && !model.busy) { Text("Создать") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } })
-}
-
-@Composable fun ExerciseInfo(source: JSONObject, model: AppModel, dismiss: () -> Unit) {
+@Composable fun ExerciseInfo(source: JSONObject, model: AppModel, catalogSource: CatalogSource? = null, dismiss: () -> Unit) {
     var tab by remember { mutableStateOf("technique") }
     var detail by remember(source.text("id")) { mutableStateOf(source) }
     var loading by remember { mutableStateOf(false) }
@@ -217,7 +208,8 @@ fun scheduleLabel(day: JSONObject): String {
         loading = true; detailError = null
         try {
             val id = java.net.URLEncoder.encode(source.text("id"), "UTF-8")
-            val path = if (source.opt("id") is String) "/api/exercises/$id/" else "/api/exercises/custom/$id/"
+            val custom = catalogSource == CatalogSource.Custom || catalogSource == null && source.opt("id") !is String
+            val path = if (!custom) "/api/exercises/$id/" else "/api/exercises/custom/$id/"
             detail = model.api.call(path) as JSONObject
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; detailError = "Не удалось загрузить подробную технику" }
         finally { loading = false }
@@ -232,13 +224,15 @@ fun scheduleLabel(day: JSONObject): String {
                 if (detail.text("difficulty").isNotBlank()) Text("Сложность: ${detail.text("difficulty")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (detail.text("target_muscles").isNotBlank()) Text("Мышцы: ${detail.text("target_muscles")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(detail.text("description").ifBlank { "Описание упражнения пока не добавлено." }, style = MaterialTheme.typography.bodyMedium)
-                val images = detail.array("images")
+                val custom = catalogSource == CatalogSource.Custom || catalogSource == null && source.opt("id") !is String
+                val images = if (custom && detail.text("photo_url").isNotBlank()) listOf(obj("path" to (BuildConfig.SERVER_URL.trimEnd('/') + detail.text("photo_url")))) else detail.array("images")
                 if (images.isNotEmpty()) {
                     val pager = rememberPagerState(pageCount = { images.size })
                     Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                         Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().testTag("exercise-image-pager")) { index ->
-                                val url = exerciseImageUrl(images[index].text("path"))
+                                val path = images[index].text("path")
+                                val url = if (path.startsWith("https://")) path else exerciseImageUrl(path)
                                 val localImage by produceState<Any?>(null, url, model.token) { value = model.imageOnDevice(url) }
                                 AsyncImage(localImage, "Техника упражнения, шаг ${index + 1}", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                             }

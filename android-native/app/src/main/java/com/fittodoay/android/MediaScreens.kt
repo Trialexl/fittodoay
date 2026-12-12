@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-private suspend fun prepareUpload(context: Context, uri: Uri, maxMb: Int): Pair<String, File> = withContext(Dispatchers.IO) {
+suspend fun prepareUpload(context: Context, uri: Uri, maxMb: Int): Pair<String, File> = withContext(Dispatchers.IO) {
     var name = "upload"
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {

@@ -62,6 +62,29 @@ class ApiTest {
             assertEquals("Token test-token", request.getHeader("Authorization"))
         } finally { first.delete(); second.delete() }
     }
+    @Test fun customExerciseMultipartKeepsRepeatedMusclesAndPhotoTogether() = runBlocking {
+        val photo = java.io.File.createTempFile("qa-photo", ".png").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+        try {
+            server.enqueue(MockResponse().setResponseCode(201).setBody("{\"id\":41,\"name\":\"Мой жим\"}"))
+            api.multipart(
+                "/api/exercises/custom/",
+                fields = listOf(
+                    "name" to "Мой жим", "description" to "Описание",
+                    "primary_muscles" to "Грудь", "primary_muscles" to "Трицепс",
+                    "equipment" to "dumbbell", "difficulty" to "beginner", "category" to "strength",
+                ),
+                files = listOf("photo" to UploadFile("photo.png", "image/png", photo)),
+            )
+            val request = server.takeRequest()
+            val body = request.body.readUtf8()
+            assertEquals("POST", request.method)
+            assertTrue(request.getHeader("Content-Type")!!.startsWith("multipart/form-data"))
+            assertEquals(2, Regex("name=\\\"primary_muscles\\\"").findAll(body).count())
+            assertTrue(body.contains("name=\"photo\"; filename=\"photo.png\""))
+            assertTrue(body.contains("name=\"equipment\""))
+            assertEquals("Token test-token", request.getHeader("Authorization"))
+        } finally { photo.delete() }
+    }
     @Test fun idempotentPreferencePutCanRecoverFromConnectionLoss() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
         server.enqueue(MockResponse().setBody("{\"theme\":\"dark\"}"))

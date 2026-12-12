@@ -42,6 +42,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     val anyBusy get() = operations.isNotEmpty()
     val chatBusy get() = operations.containsKey("chat")
     val catalogLoading get() = operations.containsKey("catalog")
+    val catalogWriting get() = operations.containsKey("catalog-write")
     var usingLocalData by mutableStateOf(false); private set
     var draftLoading by mutableStateOf(false); private set
     private var draftJob: Job? = null
@@ -142,6 +143,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var templates by mutableStateOf<List<JSONObject>>(emptyList())
     var catalog by mutableStateOf<List<JSONObject>>(emptyList())
     var customExercises by mutableStateOf<List<JSONObject>>(emptyList())
+    var catalogFacets by mutableStateOf(JSONObject())
     var profile by mutableStateOf(JSONObject())
     var preferences by mutableStateOf(JSONObject())
     var plan by mutableStateOf(JSONObject())
@@ -286,7 +288,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         timerWrite({ it.clear("rest", dismissSignal = true); it.clear("execution", dismissSignal = true) })
         audio.stop(); pendingCount = 0
         session.write(""); token = ""; plan = JSONObject(); folders = emptyList(); templates = emptyList()
-        catalog = emptyList(); customExercises = emptyList(); recommendations = emptyList()
+        catalog = emptyList(); customExercises = emptyList(); catalogFacets = JSONObject(); recommendations = emptyList()
         messages = emptyList(); chatThreads = emptyList(); chatReferences = emptyList(); threadId = null; chatProgram = null; preview = null
         profile = JSONObject(); preferences = JSONObject(); tracks = emptyList(); reviews = emptyList()
         days = emptyList(); weights = emptyList(); exerciseStats = emptyList(); trends = JSONObject()
@@ -455,6 +457,28 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         catalog = api.call("/api/exercises/?q=${java.net.URLEncoder.encode(query, "UTF-8")}").rows()
     }
     fun loadCustomExercises() = run { customExercises = api.call("/api/exercises/custom/").rows() }
+    fun loadExerciseCatalog(filters: CatalogFilters = CatalogFilters(), limit: Int = 24) = run("catalog") {
+        coroutineScope {
+            val facets = if (catalogFacets.length() == 0) async { api.call("/api/exercises/facets/") as JSONObject } else null
+            val system = async { api.call(catalogPath(filters, limit = limit)).rows() }
+            val custom = async { api.call("/api/exercises/custom/").rows() }
+            facets?.await()?.let { catalogFacets = it }
+            catalog = system.await(); customExercises = custom.await()
+        }
+    }
+    fun createCustomExercise(fields: List<Pair<String, String>>, photo: UploadFile?, onCreated: (JSONObject) -> Unit) = run("catalog-write") {
+        val created = api.multipart(
+            "/api/exercises/custom/",
+            fields = fields,
+            files = photo?.let { listOf("photo" to it) }.orEmpty(),
+        ) as JSONObject
+        customExercises = listOf(created) + customExercises.filter { it.optInt("id") != created.optInt("id") }
+        onCreated(created); notice = "Упражнение создано"
+    }
+    fun placeCatalogExercise(exercise: CatalogExercise, template: JSONObject, rows: List<PlacementRow>, onSaved: () -> Unit) = run("catalog-write") {
+        api.call("/api/programs/template-exercises/", "POST", placementPayload(template.getInt("id"), exercise, rows))
+        load(); notice = "Упражнение добавлено"; onSaved()
+    }
     private fun localWorkoutWrite(key: String, saved: (() -> Unit)? = null, write: suspend (WorkoutRepository) -> WorkoutSnapshot) {
         if (token.isEmpty() || !savingKeys.add(key)) return
         val account = token; val repo = repository()
