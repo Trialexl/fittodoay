@@ -131,7 +131,7 @@ class Api(private val baseUrl: String = BuildConfig.SERVER_URL,
     private suspend fun executeBinary(path: String, accountToken: String): ByteArray = withContext(Dispatchers.IO) {
         require(path.startsWith("/api/") && !path.startsWith("//"))
         val request = Request.Builder().url(baseUrl.trimEnd('/') + path).get()
-            .header("Accept", "image/png").apply {
+            .header("Accept", "*/*").apply {
                 accountToken.takeIf { it.isNotEmpty() }?.let { header("Authorization", "Token $it") }
             }.build()
         val response = suspendCancellableCoroutine<Response> { continuation ->

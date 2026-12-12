@@ -76,20 +76,33 @@ private fun androidx.compose.foundation.lazy.LazyListScope.socialFeedContent(mod
 @Composable private fun SocialFeedCard(model: AppModel, item: JSONObject) {
     val parsed = remember(item.toString()) { parseSocialFeed(JSONArray().put(item)).first() }
     FitCard(Modifier.testTag("social-workout-${parsed.id}").clickable { model.openSocialWorkout(parsed.id) }, padding = 16.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SocialAvatar(model, parsed.user.avatarUrl, parsed.user.displayName, 42)
             Column(Modifier.weight(1f)) {
-                Text(parsed.user.displayName, fontWeight = FontWeight.SemiBold)
-                Text(parsed.createdAt.take(10), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(parsed.user.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(parsed.createdAt.take(10), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
-        Text(listOf(parsed.programName, parsed.dayName).filter(String::isNotBlank).joinToString(" · ").ifBlank { "Тренировка" }, style = MaterialTheme.typography.titleMedium)
-        if (parsed.muscles.isNotEmpty()) Text(parsed.muscles.joinToString(" • "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(
+            listOf(parsed.programName, parsed.dayName).filter(String::isNotBlank).joinToString(" · ").ifBlank { "Тренировка" },
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (parsed.muscles.isNotEmpty()) Text(
+            parsed.muscles.joinToString(" • "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             SocialMetric("Подходы", parsed.setCount.toString())
             SocialMetric("Тоннаж", if (parsed.tonnage > 0) String.format(Locale.getDefault(), "%.0f кг", parsed.tonnage) else "—")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { model.toggleSocialLike(item) }) {
                 Icon(if (parsed.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = if (parsed.liked) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                 Spacer(Modifier.width(6.dp)); Text(parsed.likeCount.toString())
@@ -122,11 +135,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.socialFeedContent(mod
 @Composable private fun SocialUserRow(model: AppModel, user: JSONObject, requestActions: Boolean = false) {
     val value = parseSocialUser(user.optJSONObject("user") ?: user.optJSONObject("from_user") ?: user)
     FitCard(padding = 12.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SocialAvatar(model, value.avatarUrl, value.displayName, 44)
             Column(Modifier.weight(1f)) {
                 Text(value.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                value.username.takeIf(String::isNotBlank)?.let { Text("@$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                value.username.takeIf(String::isNotBlank)?.let { Text("@$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
             }
             if (requestActions) {
                 IconButton(onClick = { model.resolveSocialRequest(user.optInt("id"), true) }) { Icon(Icons.Outlined.Check, "Принять") }
@@ -164,11 +177,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.socialNotificationsCo
     items(model.socialNotifications, key = { "social-note-${it.optInt("id")}" }) { note ->
         val parsed = parseSocialNotifications(JSONArray().put(note)).items.first()
         FitCard(padding = 14.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 parsed.actor?.let { SocialAvatar(model, it.avatarUrl, it.displayName, 40) }
                 Column(Modifier.weight(1f)) {
-                    Text(socialNotificationText(parsed), fontWeight = if (parsed.read) FontWeight.Normal else FontWeight.SemiBold)
-                    Text(parsed.createdAt.take(10), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(socialNotificationText(parsed), fontWeight = if (parsed.read) FontWeight.Normal else FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(parsed.createdAt.take(10), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (!parsed.read) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
             }
@@ -209,11 +222,11 @@ private fun socialNotificationText(note: SocialNotification): String {
     val visibility = model.socialPrivacy.text("workout_visibility", "followers")
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         FitCard(padding = 18.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 SocialAvatar(model, user.avatarUrl, user.displayName, 72)
                 Column(Modifier.weight(1f)) {
-                    Text(user.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    user.username.takeIf(String::isNotBlank)?.let { Text("@$it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(user.displayName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    user.username.takeIf(String::isNotBlank)?.let { Text("@$it", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -244,9 +257,9 @@ private fun socialNotificationText(note: SocialNotification): String {
             if (exercises.isNotEmpty()) item { Text("Подходы", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
             items(exercises, key = { "social-exercise-${it.optInt("id")}-${it.text("name")}" }) { exercise ->
                 FitCard(padding = 12.dp) {
-                    Text(exercise.text("name").ifBlank { exercise.optJSONObject("exercise")?.text("name").orEmpty() }, fontWeight = FontWeight.SemiBold)
+                    Text(exercise.text("name").ifBlank { exercise.optJSONObject("exercise")?.text("name").orEmpty() }, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     exercise.array("sets").forEachIndexed { index, set ->
-                        Text("${index + 1}. ${set.text("weight", set.text("actual_weight"))} кг × ${set.text("reps", set.text("actual_reps"))}", style = MaterialTheme.typography.bodyMedium)
+                        Text("${index + 1}. ${set.text("weight", set.text("actual_weight"))} кг × ${set.text("reps", set.text("actual_reps"))}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     }
                 }
             }
