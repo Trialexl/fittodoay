@@ -2648,6 +2648,14 @@ export const Checklist = ({
     return false;
   };
 
+  // #45: the congratulatory 10s rest belongs only to the very last set of the
+  // very last exercise in the day's plan order — never to a mid-day set that
+  // happens to be the last *performed* one while earlier exercises stay undone.
+  const isLastSetOfLastExerciseInDay = (templateExerciseId: number, setIndex: number) => {
+    const key = keyForSet(templateExerciseId, setIndex);
+    return orderedSetKeys.length > 0 && orderedSetKeys[orderedSetKeys.length - 1] === key;
+  };
+
   const openRestOverlay = (
     exercise: ExercisePayload,
     set: SetPayload,
@@ -2658,6 +2666,7 @@ export const Checklist = ({
     unlockAudioContext();
     ensureNotificationPermission();
     const nextExists = hasUpcomingSets(exercise.template_exercise_id, set.set_index);
+    const isFinal = isLastSetOfLastExerciseInDay(exercise.template_exercise_id, set.set_index);
     const willCompleteExercise = exercise.sets.every((exerciseSet) => {
       if (exerciseSet.set_index === set.set_index) {
         return true;
@@ -2688,7 +2697,7 @@ export const Checklist = ({
       }
     }
     const baseRest = set.rest ?? exercise.defaults.rest ?? 0;
-    const restSeconds = nextExists ? baseRest : 10;
+    const restSeconds = isFinal ? 10 : baseRest;
     setRestOverlay({
       templateExerciseId: exercise.template_exercise_id,
       setIndex: set.set_index,
@@ -2697,7 +2706,7 @@ export const Checklist = ({
       hasWeight: Boolean(exercise.defaults.has_weight),
       hasTime: Boolean(exercise.defaults.has_time),
       hasNext: nextExists,
-      isFinal: !nextExists,
+      isFinal,
       autoSubmitted: restSeconds <= 0,
     });
     setRestForm({
