@@ -88,6 +88,18 @@ const FilterIcon = () => (
     <path d="M3 5h14M6 10h8M8 15h4" strokeLinecap="round" />
   </svg>
 );
+const EditIcon = () => (
+  <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M4 15.5V17h1.5L15 7.5 13.5 6 4 15.5Z" strokeLinejoin="round" />
+    <path d="m12.8 6.7 2.5 2.5" strokeLinecap="round" />
+  </svg>
+);
+const TrashIcon = () => (
+  <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M4 6h12M8.5 6V4.5h3V6M6.5 6l.7 9.5a1 1 0 0 0 1 .95h3.6a1 1 0 0 0 1-.95l.7-9.5" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M9.2 9v5M10.8 9v5" strokeLinecap="round" />
+  </svg>
+);
 
 const PrivatePhoto = ({ url, token, alt }: { url: string; token: string; alt: string }) => {
   const [src, setSrc] = useState<string | null>(null);
@@ -171,6 +183,12 @@ export const ExerciseCatalog = () => {
   const [customPhoto, setCustomPhoto] = useState<File | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [editingCustom, setEditingCustom] = useState<Exercise | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingCustom, setDeletingCustom] = useState<Exercise | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const { data: facets } = useSWR(token ? ["/api/exercises/facets/", token] : null, ([path, auth]) => apiFetch<Facets>(path as string, { token: auth as string }));
   const exercisePath = useMemo(() => {
@@ -359,11 +377,51 @@ export const ExerciseCatalog = () => {
     setCustomPhoto(null);
     setCreateError(null);
   };
-  const createCustomExercise = async () => {
-    if (!token || !customName.trim() || !customMuscles.length || !customEquipment || !customDifficulty || !customCategory) {
-      setCreateError("Заполните название, мышцы, оборудование, сложность и тип.");
+
+  const fillCustomForm = (exercise: CustomExercise) => {
+    setCustomName(exercise.name);
+    setCustomDescription(exercise.description ?? "");
+    setCustomMuscles(exercise.primary_muscles ?? []);
+    setCustomEquipment(exercise.equipment);
+    setCustomDifficulty(exercise.difficulty);
+    setCustomCategory(exercise.category);
+    setCustomPhoto(null);
+  };
+
+  const openCreate = () => {
+    resetCreateForm();
+    setCreateOpen(true);
+  };
+  const openEdit = (exercise: Exercise) => {
+    const custom = customExercises?.find((item) => item.id === exercise.customExerciseId);
+    if (!custom) {
+      setNotice("Не удалось открыть пользовательское упражнение для редактирования.");
       return;
     }
+    fillCustomForm(custom);
+    setEditError(null);
+    setEditingCustom(exercise);
+  };
+  const openDelete = (exercise: Exercise) => {
+    if (!exercise.customExerciseId) return;
+    setDeleteError(null);
+    setDeletingCustom(exercise);
+  };
+  const closeEdit = () => {
+    setEditingCustom(null);
+    setSavingEdit(false);
+    resetCreateForm();
+  };
+  const closeDelete = () => {
+    if (deleting) return;
+    setDeletingCustom(null);
+    setDeleteError(null);
+  };
+  const extractApiDetail = (caught: unknown) => {
+    if (caught instanceof Error) return caught.message;
+    return "Операция не удалась";
+  };
+  const buildCustomBody = () => {
     const body = new FormData();
     body.set("name", customName.trim());
     body.set("description", customDescription.trim());
@@ -372,6 +430,65 @@ export const ExerciseCatalog = () => {
     body.set("difficulty", customDifficulty);
     body.set("category", customCategory);
     if (customPhoto) body.set("photo", customPhoto);
+    return body;
+  };
+  const replaceCustomExercise = (next: CustomExercise) =>
+    mutateCustomExercises(
+      (customExercises ?? []).map((item) => (item.id === next.id ? next : item)),
+      { revalidate: false },
+    );
+
+  const saveCustomExercise = async () => {
+    if (!token || !editingCustom?.customExerciseId) return;
+    if (!customName.trim() || !customMuscles.length || !customEquipment || !customDifficulty || !customCategory) {
+      setEditError("Заполните название, мышцы, оборудование, сложность и тип.");
+      return;
+    }
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      const updated = await apiFetch<CustomExercise>(`/api/exercises/custom/${editingCustom.customExerciseId}/`, {
+        method: "PATCH",
+        token,
+        body: buildCustomBody(),
+      });
+      await replaceCustomExercise(updated);
+      setNotice(`Пользовательское упражнение обновлено: ${updated.name}`);
+      closeEdit();
+    } catch (caught) {
+      setEditError(extractApiDetail(caught) || "Не удалось сохранить упражнение");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+  const deleteCustomExercise = async () => {
+    if (!token || !deletingCustom?.customExerciseId) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiFetch(`/api/exercises/custom/${deletingCustom.customExerciseId}/`, {
+        method: "DELETE",
+        token,
+      });
+      await mutateCustomExercises(
+        (customExercises ?? []).filter((item) => item.id !== deletingCustom.customExerciseId),
+        { revalidate: false },
+      );
+      setNotice(`Пользовательское упражнение удалено: ${deletingCustom.name}`);
+      setDeletingCustom(null);
+    } catch (caught) {
+      setDeleteError(extractApiDetail(caught) || "Не удалось удалить упражнение");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const createCustomExercise = async () => {
+    if (!token || !customName.trim() || !customMuscles.length || !customEquipment || !customDifficulty || !customCategory) {
+      setCreateError("Заполните название, мышцы, оборудование, сложность и тип.");
+      return;
+    }
+    const body = buildCustomBody();
     setCreating(true);
     setCreateError(null);
     try {
@@ -397,7 +514,7 @@ export const ExerciseCatalog = () => {
           <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Путеводитель</p><h1 className="mt-1 text-2xl font-bold text-slate-950 dark:text-white">База упражнений</h1></div>
           <div className="flex items-center gap-2">
             <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{facets ? facets.total + (customExercises?.length ?? 0) : "—"}</span>
-            <button type="button" aria-label="Создать упражнение" onClick={() => setCreateOpen(true)} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-semibold text-white shadow-sm">
+            <button type="button" aria-label="Создать упражнение" onClick={openCreate} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-primary px-3 text-sm font-semibold text-white shadow-sm">
               <PlusIcon /><span className="hidden sm:inline">Создать</span>
             </button>
           </div>
@@ -424,7 +541,7 @@ export const ExerciseCatalog = () => {
               <div className="p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0"><h2 className="text-lg font-bold text-slate-950 dark:text-white">{exercise.name}</h2>{exercise.english_name ? <p className="truncate text-xs text-slate-400">{exercise.english_name}</p> : null}</div>
-                  <div className="flex shrink-0 gap-2"><IconButton label={`Информация: ${exercise.name}`} onClick={() => void openDetails(exercise)}><InfoIcon /></IconButton><IconButton label={`Добавить ${exercise.name} в программу`} onClick={() => openAdd(exercise)} primary><PlusIcon /></IconButton></div>
+                  <div className="flex shrink-0 gap-2"><IconButton label={`Информация: ${exercise.name}`} onClick={() => void openDetails(exercise)}><InfoIcon /></IconButton>{exercise.source === "custom" ? <><IconButton label={`Изменить ${exercise.name}`} onClick={() => openEdit(exercise)}><EditIcon /></IconButton><IconButton label={`Удалить ${exercise.name}`} onClick={() => openDelete(exercise)}><TrashIcon /></IconButton></> : null}<IconButton label={`Добавить ${exercise.name} в программу`} onClick={() => openAdd(exercise)} primary><PlusIcon /></IconButton></div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5 text-xs">{exercise.primary_muscles?.slice(0, 2).map((item) => <span key={item} className="rounded-full bg-primary/10 px-2 py-1 font-semibold text-primary">{item}</span>)}{exercise.equipment ? <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.equipment}</span> : null}{exercise.difficulty ? <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600 dark:bg-slate-800 dark:text-slate-300">{exercise.difficulty}</span> : null}</div>
               </div>
@@ -468,6 +585,62 @@ export const ExerciseCatalog = () => {
           </label>
           {createError ? <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{createError}</p> : null}
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingCustom)}
+        onClose={closeEdit}
+        title="Редактировать упражнение"
+        description={editingCustom?.name}
+        className="max-w-xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeEdit}>Отмена</Button>
+            <Button onClick={() => void saveCustomExercise()} disabled={savingEdit}>
+              {savingEdit ? "Сохраняем…" : "Сохранить"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold">Название</span>
+            <input aria-label="Название" value={customName} onChange={(event) => setCustomName(event.target.value)} className="form-field w-full rounded-xl px-3 py-2.5" maxLength={150} />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold">Описание</span>
+            <textarea aria-label="Описание" value={customDescription} onChange={(event) => setCustomDescription(event.target.value)} className="form-field min-h-24 w-full rounded-xl px-3 py-2.5" />
+          </label>
+          <ChoiceGroup label="Основные мышцы" options={facets?.muscles ?? []} values={customMuscles} onToggle={(value) => setCustomMuscles((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])} />
+          <ChoiceGroup label="Оборудование" options={facets?.equipment ?? []} values={customEquipment ? [customEquipment] : []} onToggle={(value) => setCustomEquipment((current) => current === value ? "" : value)} />
+          <ChoiceGroup label="Сложность" options={facets?.difficulty ?? []} values={customDifficulty ? [customDifficulty] : []} onToggle={(value) => setCustomDifficulty((current) => current === value ? "" : value)} />
+          <ChoiceGroup label="Тип" options={facets?.category ?? []} values={customCategory ? [customCategory] : []} onToggle={(value) => setCustomCategory((current) => current === value ? "" : value)} />
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold">Фото</span>
+            <input aria-label="Фото" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setCustomPhoto(event.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+            <span className="block text-xs text-slate-500">JPG, PNG или WebP, до 8 МБ. Оставьте пустым, чтобы сохранить текущее фото.</span>
+          </label>
+          {editError ? <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{editError}</p> : null}
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deletingCustom)}
+        onClose={closeDelete}
+        title="Удалить упражнение?"
+        description={deletingCustom?.name}
+        className="max-w-md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeDelete} disabled={deleting}>Отмена</Button>
+            <Button variant="secondary" onClick={() => void deleteCustomExercise()} disabled={deleting} className="border-red-300 bg-red-50 text-red-600 hover:bg-red-100 focus:ring-red-300 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300">
+              {deleting ? "Удаляем…" : "Удалить"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-600 dark:text-slate-300">Действие нельзя отменить.</p>
+        {deleteError ? <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-300">{deleteError}</p> : null}
       </Modal>
 
       <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Фильтры" className="max-w-xl" footer={<><Button variant="secondary" onClick={resetFilters} disabled={!filtersActive}>Сбросить</Button><Button onClick={() => setFiltersOpen(false)}>Готово</Button></>}>

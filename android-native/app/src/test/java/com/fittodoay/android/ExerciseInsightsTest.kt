@@ -11,6 +11,23 @@ class ExerciseInsightsTest {
         assertEquals(50.0, exerciseSeries(trends, "bench", 2).single().getDouble("load"), 0.0)
         assertEquals(150.0, exerciseSeries(trends, "bench", 999).single().getDouble("load"), 0.0)
     }
+    @Test fun exerciseSeriesPreservesAvgRepsAndAvgWeightAsPointMetadata() {
+        val rows = JSONArray().put(obj(
+            "date" to "2026-11-19", "load" to 100,
+            "avg_weight" to 25.0, "weight_sets" to 2, "avg_reps" to 9.5,
+        ))
+        val trends = obj("folders" to JSONArray().put(obj("exercises" to JSONArray().put(obj("exercise_name" to "Bench", "series" to rows)))))
+        val point = exerciseSeries(trends, "bench").single()
+        assertEquals(25.0, point.getDouble("avg_weight"), 0.0)
+        assertEquals(9.5, point.getDouble("avg_reps"), 0.0)
+    }
+    @Test fun exerciseSeriesTreatsMissingAvgRepsDefensively() {
+        // The backend may not yet expose avg_reps; selection must not crash.
+        val rows = JSONArray().put(obj("date" to "2026-11-19", "load" to 100, "avg_weight" to 25.0, "weight_sets" to 1))
+        val trends = obj("folders" to JSONArray().put(obj("exercises" to JSONArray().put(obj("exercise_name" to "Bench", "series" to rows)))))
+        val point = exerciseSeries(trends, "bench").single()
+        assertTrue(point.isNull("avg_reps") || point.optDouble("avg_reps") >= 0)
+    }
     @Test fun averageWeightNeedsRealWeightedSetsAndCanExistWithoutLoad() {
         val rows = JSONArray().put(obj("date" to "2026-11-19", "load" to 0, "avg_weight" to 10, "weight_sets" to 1))
             .put(obj("date" to "2026-11-19", "load" to null, "avg_weight" to 999, "weight_sets" to 0))

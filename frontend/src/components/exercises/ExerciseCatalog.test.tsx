@@ -152,6 +152,55 @@ it("creates a custom exercise from catalog facets with an optional photo", async
   expect(await screen.findByRole("heading", { name: "Мой жим" })).toBeTruthy();
 });
 
+it("edits and deletes only custom catalog exercises, prefilling multipart data with an optional photo", async () => {
+  customExercises = [{
+    id: 41, source: "custom", name: "Мой жим", description: "Моё движение",
+    primary_muscles: ["Грудь"], target_muscles: "Грудь", equipment: "dumbbell",
+    difficulty: "beginner", category: "strength", photo_url: null,
+    has_weight: true, has_time: false, default_sets: 3, default_reps: 10,
+    default_weight: null, default_time: null, default_rest: 60,
+  }];
+  renderCatalog();
+  await screen.findByRole("heading", { name: "Мой жим" });
+  expect(screen.queryByRole("button", { name: "Изменить Жим гантелей" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Удалить Жим гантелей" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Изменить Мой жим" }));
+  const dialog = await screen.findByRole("dialog", { name: "Редактировать упражнение" });
+  expect((screen.getByLabelText("Название") as HTMLInputElement).value).toBe("Мой жим");
+  expect((screen.getByLabelText("Описание") as HTMLTextAreaElement).value).toBe("Моё движение");
+  expect(dialog).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Мой жим 2" } });
+  fireEvent.change(screen.getByLabelText("Фото"), {
+    target: { files: [new File(["image"], "updated.png", { type: "image/png" })] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+
+  await waitFor(() => {
+    const call = mocks.api.mock.calls.find(([path, options]) => (
+      path === "/api/exercises/custom/41/" && options?.method === "PATCH"
+    ));
+    expect(call).toBeTruthy();
+    const body = call?.[1]?.body as FormData;
+    expect(body.get("name")).toBe("Мой жим 2");
+    expect(body.get("description")).toBe("Моё движение");
+    expect(body.get("photo")).toBeInstanceOf(File);
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Удалить Мой жим" }));
+  const confirm = await screen.findByRole("dialog", { name: "Удалить упражнение?" });
+  expect(confirm).toBeTruthy();
+  expect(mocks.api.mock.calls.some(([path, options]) => (
+    path === "/api/exercises/custom/41/" && options?.method === "DELETE"
+  ))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(mocks.api).toHaveBeenCalledWith(
+    "/api/exercises/custom/41/",
+    expect.objectContaining({ method: "DELETE", token: "test" }),
+  ));
+});
+
 it("adds a custom catalog exercise to a program through the same wizard", async () => {
   customExercises = [{
     id: 41, source: "custom", name: "Мой жим", description: "Моё движение",

@@ -121,6 +121,42 @@ class Api(private val baseUrl: String = BuildConfig.SERVER_URL,
         return uploadFiles(path, field, listOf(UploadFile(filename, mime, file)))
     }
 
+    /** Authenticated binary GET for server-generated media such as the workout widget PNG. */
+    suspend fun binary(path: String): ByteArray {
+        val accountToken = token()
+        if (!networkAvailable()) throw LocalDataUnavailableException()
+        return executeBinary(path, accountToken)
+    }
+
+    private suspend fun executeBinary(path: String, accountToken: String): ByteArray = withContext(Dispatchers.IO) {
+        require(path.startsWith("/api/") && !path.startsWith("//"))
+        val request = Request.Builder().url(baseUrl.trimEnd('/') + path).get()
+            .header("Accept", "image/png").apply {
+                accountToken.takeIf { it.isNotEmpty() }?.let { header("Authorization", "Token $it") }
+            }.build()
+        val response = suspendCancellableCoroutine<Response> { continuation ->
+            val call = (transportOverride ?: client).newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) { continuation.resumeWithException(e) }
+                override fun onResponse(call: Call, response: Response) { continuation.resume(response) { _, resource, _ -> resource.close() } }
+            })
+        }
+        response.use {
+            if (token() != accountToken) throw CancellationException("Account changed")
+            if (!response.isSuccessful) {
+                val detail = runCatching { JSONObject(response.body?.string().orEmpty()).let { body ->
+                    body.optString("message").ifBlank { body.optString("detail") } } }.getOrDefault("")
+                throw ApiException(response.code, detail.ifBlank { "Сервер вернул ошибку ${response.code}" })
+            }
+            val body = response.body ?: throw IOException("Пустой ответ сервера")
+            val bytes = body.bytes()
+            if (body.contentType()?.subtype != "png" && bytes.take(4) != listOf(0x89.toByte(), 0x50, 0x4E, 0x47))
+                throw ApiException(502, "Сервер вернул неверный формат изображения")
+            bytes
+        }
+    }
+
     suspend fun uploadFiles(path: String, field: String, files: List<UploadFile>): Any {
         require(files.isNotEmpty())
         return multipart(path, files = files.map { field to it })

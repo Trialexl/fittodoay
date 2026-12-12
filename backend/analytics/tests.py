@@ -269,3 +269,71 @@ def test_build_program_trends_includes_daily_average_weight_for_exercise():
     assert by_date[day_1.isoformat()]["weight_sets"] == 2
     assert by_date[day_2.isoformat()]["avg_weight"] == 28.0
     assert by_date[day_2.isoformat()]["weight_sets"] == 1
+
+
+@pytest.mark.django_db
+def test_build_program_trends_aggregates_average_reps_by_day_and_week_with_nulls():
+    user = User.objects.create_user(email="trend-reps@example.com", password="password")
+    folder = ProgramFolder.objects.get(user=user, name="Основные")
+    template = DayTemplate.objects.create(
+        folder=folder,
+        name="Повторы",
+        schedule_type=DayTemplate.ScheduleType.WEEKLY,
+        schedule_config={"days_of_week": [0]},
+    )
+    exercise = Exercise_DB.objects.create(
+        id="trend_reps_exercise",
+        name_en="Trend Reps",
+        name_ru="Повторы в динамике",
+        has_weight=True,
+        default_weight=20,
+        default_reps=10,
+        default_sets=3,
+    )
+    template_exercise = TemplateExercise.objects.create(
+        template=template, exercise=exercise, set_override=3
+    )
+    monday = date(2026, 12, 7)
+    tuesday = monday + timedelta(days=1)
+    next_monday = monday + timedelta(days=7)
+    first_day = WorkoutDay.objects.create(user=user, date=monday)
+    second_day = WorkoutDay.objects.create(user=user, date=tuesday)
+    last_day = WorkoutDay.objects.create(user=user, date=next_monday)
+    for index, reps in enumerate((8, 10), start=1):
+        WorkoutSetLog.objects.create(
+            workout_day=first_day,
+            template_exercise=template_exercise,
+            set_index=index,
+            actual_weight=20,
+            actual_reps=reps,
+        )
+    WorkoutSetLog.objects.create(
+        workout_day=second_day,
+        template_exercise=template_exercise,
+        set_index=1,
+        actual_weight=20,
+        actual_reps=12,
+    )
+    WorkoutSetLog.objects.create(
+        workout_day=last_day,
+        template_exercise=template_exercise,
+        set_index=1,
+        actual_time=30,
+    )
+
+    daily, _, _ = build_program_trends(
+        user, start=monday, end=next_monday, granularity="day"
+    )
+    daily_points = {
+        item["date"]: item for item in daily[0]["exercises"][0]["series"]
+    }
+    assert daily_points[monday.isoformat()]["avg_reps"] == 9.0
+    assert daily_points[tuesday.isoformat()]["avg_reps"] == 12.0
+    assert daily_points[next_monday.isoformat()]["avg_reps"] is None
+
+    weekly, _, _ = build_program_trends(
+        user, start=monday, end=next_monday, granularity="week"
+    )
+    weekly_points = weekly[0]["exercises"][0]["series"]
+    assert weekly_points[0]["avg_reps"] == 10.0
+    assert weekly_points[1]["avg_reps"] is None

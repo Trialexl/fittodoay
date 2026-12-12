@@ -1,6 +1,7 @@
 package com.fittodoay.android
 
 import android.app.Application
+import android.content.Intent
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -414,14 +415,21 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                 try { val received = api.call("/api/workouts/music/tracks/").rows(); if (applies()) tracks = received }
                 catch (e: IOException) { if (e is ApiException && e.status == 401) throw e }
             }
+            // #40: analytics reads whatever LocalDataStore already holds first, then
+            // requests only the network data still missing or refreshable.
             Screen.Analytics -> coroutineScope {
                 val period = analyticsRangeQuery(range)
-                val d = async { api.call("/api/analytics/days/?$period").rows() }; val w = async { api.call("/api/analytics/body-weight/?$period").rows() }
-                val e = async { api.call("/api/analytics/exercises/?$period").rows() }; val t = async { api.call("/api/analytics/program-trends/?range=$range&granularity=$granularity") as JSONObject }
-                val f = async { api.call("/api/programs/folders/").rows() }
-                val rd = d.await(); val rw = w.await(); val re = e.await(); val rt = t.await(); val rf = f.await()
+                suspend fun cached(path: String): Any? = withContext(Dispatchers.IO) {
+                    runCatching { localData().snapshot(path)?.value }.getOrNull()
+                }
+                val d = async { cached("/api/analytics/days/?$period") ?: api.call("/api/analytics/days/?$period") }
+                val w = async { cached("/api/analytics/body-weight/?$period") ?: api.call("/api/analytics/body-weight/?$period") }
+                val e = async { cached("/api/analytics/exercises/?$period") ?: api.call("/api/analytics/exercises/?$period") }
+                val t = async { cached("/api/analytics/program-trends/?range=$range&granularity=$granularity") ?: api.call("/api/analytics/program-trends/?range=$range&granularity=$granularity") }
+                val f = async { cached("/api/programs/folders/") ?: api.call("/api/programs/folders/") }
+                val rd = d.await().rows(); val rw = w.await().rows(); val re = e.await().rows(); val rt = t.await(); val rf = f.await().rows()
                 val queue = withContext(Dispatchers.IO) { offline().queue() }
-                if (applies()) { days = rd; weights = analyticsWeightRows(withQueuedWeights(rw, queue), range); exerciseStats = re; trends = rt; folders = rf }
+                if (applies()) { days = rd; weights = analyticsWeightRows(withQueuedWeights(rw, queue), range); exerciseStats = re; trends = rt as JSONObject; folders = rf }
             }
             Screen.Technique -> { val received = api.all("/api/technique-reviews/").rows(); if (applies()) reviews = received }
             Screen.Assistant -> {
@@ -457,7 +465,31 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         catalog = api.call("/api/exercises/?q=${java.net.URLEncoder.encode(query, "UTF-8")}").rows()
     }
     fun loadCustomExercises() = run { customExercises = api.call("/api/exercises/custom/").rows() }
+    /** Parse the deterministic APK-bundled catalog assets. */
+    fun bundledCatalogAsset(name: String): JSONObject = getApplication<Application>().assets
+        .open("catalog/$name.json").bufferedReader().use { JSONObject(it.readText()) }
+    fun loadBundledCatalog() {
+        try {
+            bundledCatalog = parseBundledCatalog(bundledCatalogAsset("exercises"))
+        } catch (_: Exception) { bundledCatalog = emptyList() }
+        if (catalogFacets.length() == 0) try {
+            catalogFacets = bundledCatalogAsset("facets")
+        } catch (_: Exception) { }
+    }
+    private var bundledCatalog: List<JSONObject> = emptyList()
+    fun bundledExercise(id: String): JSONObject? {
+        if (bundledCatalog.isEmpty()) loadBundledCatalog()
+        return bundledCatalog.firstOrNull { it.text("id") == id }
+    }
     fun loadExerciseCatalog(filters: CatalogFilters = CatalogFilters(), limit: Int = 24) = run("catalog") {
+        if (!isOnline()) {
+            // The APK ships the complete system catalog: full offline browse.
+            loadBundledCatalog()
+            catalog = filterSystemCatalog(bundledCatalog, filters).take(limit)
+            try { customExercises = (localData().read("/api/exercises/custom/")?.rows().orEmpty()) } catch (_: Exception) { }
+            usingLocalData = true
+            return@run
+        }
         coroutineScope {
             val facets = if (catalogFacets.length() == 0) async { api.call("/api/exercises/facets/") as JSONObject } else null
             val system = async { api.call(catalogPath(filters, limit = limit)).rows() }
@@ -474,6 +506,43 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         ) as JSONObject
         customExercises = listOf(created) + customExercises.filter { it.optInt("id") != created.optInt("id") }
         onCreated(created); notice = "Упражнение создано"
+    }
+    fun updateCustomExercise(id: Int, fields: List<Pair<String, String>>, photo: UploadFile?, onSaved: (JSONObject) -> Unit) = run("catalog-write") {
+        val updated = api.multipart(
+            "/api/exercises/custom/$id/",
+            method = "PATCH",
+            fields = fields,
+            files = photo?.let { listOf("photo" to it) }.orEmpty(),
+        ) as JSONObject
+        customExercises = replaceCustomExercise(customExercises, updated)
+        onSaved(updated); notice = "Упражнение обновлено"
+    }
+    fun deleteCustomExercise(id: Int, onDeleted: () -> Unit = {}) = run("catalog-write") {
+        api.call("/api/exercises/custom/$id/", "DELETE")
+        customExercises = removeCustomExercise(customExercises, id)
+        onDeleted(); notice = "Упражнение удалено"
+    }
+    var widgetPreview by mutableStateOf<java.io.File?>(null); private set
+    var widgetLoading by mutableStateOf(false); private set
+    var widgetDate by mutableStateOf(""); private set
+    fun openWorkoutWidget(date: String) = run("widget") {
+        widgetDate = date; widgetLoading = true
+        try {
+            require(isOnline()) { "Виджет итогов генерируется на сервере — подключитесь к интернету." }
+            val bytes = api.binary(workoutWidgetPath(date))
+            widgetPreview = WorkoutWidgetStore(getApplication()).preview(date, bytes)
+        } finally { widgetLoading = false }
+    }
+    fun closeWorkoutWidget() { widgetPreview = null }
+    fun saveWorkoutWidget() = run("widget") {
+        val file = widgetPreview ?: return@run
+        WorkoutWidgetStore(getApplication()).saveToGallery(widgetDate, file.readBytes())
+        notice = "Изображение сохранено в галерею"
+    }
+    fun shareWorkoutWidget(context: android.content.Context) {
+        val file = widgetPreview ?: return
+        val uri = WorkoutWidgetStore(context).shareUri(file)
+        context.startActivity(Intent.createChooser(widgetShareIntent(uri, widgetDate), "Итоги тренировки"))
     }
     fun placeCatalogExercise(exercise: CatalogExercise, template: JSONObject, rows: List<PlacementRow>, onSaved: () -> Unit) = run("catalog-write") {
         api.call("/api/programs/template-exercises/", "POST", placementPayload(template.getInt("id"), exercise, rows))

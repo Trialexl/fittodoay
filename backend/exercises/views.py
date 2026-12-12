@@ -5,7 +5,7 @@ from mimetypes import guess_type
 
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
-from rest_framework import generics, serializers
+from rest_framework import generics, serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -131,6 +131,35 @@ class CustomExerciseDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         return CustomExercise.objects.filter(user=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        from programs.models import TemplateExercise
+
+        exercise = self.get_object()
+        usages = list(
+            TemplateExercise.objects.filter(custom_exercise=exercise)
+            .select_related("template__folder")
+            .order_by("id")
+        )
+        if usages:
+            return Response(
+                {
+                    "detail": "Упражнение используется в тренировочной программе.",
+                    "usage_count": len(usages),
+                    "usages": [
+                        {
+                            "template_exercise_id": usage.pk,
+                            "program_id": usage.template.folder_id,
+                            "program_name": usage.template.folder.name,
+                            "day_id": usage.template_id,
+                            "day_name": usage.template.name,
+                        }
+                        for usage in usages
+                    ],
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return super().destroy(request, *args, **kwargs)
 
 
 class CustomExercisePhotoView(APIView):

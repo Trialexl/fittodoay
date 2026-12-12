@@ -7,6 +7,7 @@ from PIL import Image
 from rest_framework.test import APIClient
 
 from exercises.models import CustomExercise
+from programs.models import DayTemplate, ProgramFolder, TemplateExercise
 from workouts.models import Exercise_DB, ExerciseMuscle
 
 pytestmark = pytest.mark.django_db
@@ -132,3 +133,43 @@ def test_custom_photo_is_available_only_to_owner(tmp_path, settings):
 
     client.force_authenticate(user=stranger)
     assert client.get(created.data["photo_url"]).status_code == 404
+
+
+def test_referenced_custom_exercise_delete_returns_usage_conflict():
+    user = get_user_model().objects.create_user(email="custom-used@example.test")
+    custom = CustomExercise.objects.create(
+        user=user,
+        name="Тяга резинки",
+        target_muscles="Спина",
+        primary_muscles=["Спина"],
+    )
+    folder = ProgramFolder.objects.get(user=user, name="Основные")
+    template = DayTemplate.objects.create(
+        folder=folder,
+        name="Спина",
+        schedule_type=DayTemplate.ScheduleType.WEEKLY,
+        schedule_config={"days_of_week": [0]},
+    )
+    TemplateExercise.objects.create(template=template, custom_exercise=custom)
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    response = client.delete(f"/api/exercises/custom/{custom.pk}/")
+
+    assert response.status_code == 409
+    assert response.data == {
+        "detail": "Упражнение используется в тренировочной программе.",
+        "usage_count": 1,
+        "usages": [
+            {
+                "template_exercise_id": TemplateExercise.objects.get(
+                    custom_exercise=custom
+                ).pk,
+                "program_id": folder.pk,
+                "program_name": "Основные",
+                "day_id": template.pk,
+                "day_name": "Спина",
+            }
+        ],
+    }
+    assert CustomExercise.objects.filter(pk=custom.pk).exists()

@@ -25,6 +25,16 @@ class WorkoutTimerContractTest {
         val e = exercise(1); val p = plan(e).put("logs", JSONArray().put(obj("template_exercise" to 1, "set_index" to 2)))
         assertEquals(10, restSecondsForSet(p, e, e.array("sets")[0]))
     }
+    @Test fun unfinishedExercisesAboveStillYieldTenSecondFinalRest() {
+        // Regression (#45): an unfinished exercise earlier in the plan must not
+        // keep the day's last pending set from earning the 10-second completion rest.
+        val unfinished = exercise(1)
+        val last = exercise(2)
+        val p = plan(unfinished, last).put("logs", JSONArray()
+            .put(obj("template_exercise" to 1, "set_index" to 1))
+            .put(obj("template_exercise" to 2, "set_index" to 1)))
+        assertEquals(10, restSecondsForSet(p, last, last.array("sets")[1]))
+    }
     @Test fun earlyFinishUsesElapsedSecondsAndBounds() {
         val state = obj("time" to "60", "started_at" to 1000L, "end_at" to 61000L)
         assertEquals(7, executionSeconds(state, 7500))

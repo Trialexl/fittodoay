@@ -169,6 +169,8 @@ def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
         old_weights = [float(log.actual_weight) for log in old if log.actual_weight]
         if current_weights and old_weights and max(current_weights) > max(old_weights):
             badge, tone = "вес ↑", "blue"
+        elif current_weights and old_weights and max(current_weights) < max(old_weights):
+            badge, tone = "вес ↓", "orange"
         elif previous and current_reps > old_reps:
             badge, tone = f"+{current_reps - old_reps}", "green"
         elif previous and current_reps < old_reps:

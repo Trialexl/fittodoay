@@ -90,8 +90,13 @@ fun exerciseSeries(trends: JSONObject, name: String, folderId: Int? = null): Lis
         val load = rows.sumOf { if (it.isNull("load")) 0.0 else it.optDouble("load", 0.0) }
         val weighted = rows.filter { !it.isNull("avg_weight") && it.optInt("weight_sets") > 0 }
         val sets = weighted.sumOf { it.optInt("weight_sets") }
-        if (load <= 0 && sets == 0) return@mapNotNull null
-        obj("date" to date, "load" to load, "avg_weight" to if (sets == 0) null else weighted.sumOf { it.optDouble("avg_weight") * it.optInt("weight_sets") } / sets)
+        // avg_reps is point metadata exposed alongside avg_weight by program-trends.
+        val withReps = rows.filter { !it.isNull("avg_reps") }
+        val avgReps = if (withReps.isEmpty()) null
+            else withReps.map { it.optDouble("avg_reps") }.average()
+        if (load <= 0 && sets == 0 && withReps.isEmpty()) return@mapNotNull null
+        obj("date" to date, "load" to load, "avg_weight" to if (sets == 0) null else weighted.sumOf { it.optDouble("avg_weight") * it.optInt("weight_sets") } / sets,
+            "avg_reps" to avgReps)
     }
 }
 @Composable fun ExerciseStatistics(source: JSONObject, model: AppModel) {
@@ -114,7 +119,7 @@ fun exerciseSeries(trends: JSONObject, name: String, folderId: Int? = null): Lis
     }
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { Text(it); TextButton(onClick = { retry++ }) { Text("Повторить") } }
-    SegmentedOptions(metric, listOf("load" to "Нагрузка", "avg_weight" to "Средний вес")) { metric = it }
+    SegmentedOptions(metric, listOf("load" to "Нагрузка", "avg_weight" to "Средний вес", "avg_reps" to "Средние повторы")) { metric = it }
     if (!loading && error == null) {
         Chart(data, metric)
         if (data.isNotEmpty()) Text("Источник: $sourceLabel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

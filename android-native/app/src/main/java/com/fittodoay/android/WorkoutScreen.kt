@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.LocalDate
@@ -105,7 +106,11 @@ import kotlin.math.roundToInt
                 }
             }
         }
-    }
+        }
+        // Server-generated daily summary widget; offline states show unavailable, never a fake image.
+        if (planLoaded && total > 0 && logs.isNotEmpty()) item("widget-card", "widget") {
+            WorkoutWidgetCard(model)
+        }
     }
     info?.let { ExerciseInfo(it, model) { info = null } }
     if (calendar) WorkoutCalendar(model) { calendar = false }
@@ -116,6 +121,34 @@ import kotlin.math.roundToInt
         "template-exercises" -> ExerciseDialog(data, editTemplate, model) { editData = null }
     } }
     deletePath?.let { path -> ConfirmDelete("запись подхода", { deletePath = null }) { model.delete(path) } }
+}
+
+@Composable private fun WorkoutWidgetCard(model: AppModel) {
+    val context = LocalContext.current
+    FitCard(Modifier.testTag("workout-widget-card")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Итоги тренировки", style = MaterialTheme.typography.titleMedium)
+                Text("Изображение с разбором, сравнением и рекомендациями формируется на сервере.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = { model.openWorkoutWidget(model.date) }, enabled = !model.widgetLoading) {
+                Text(if (model.widgetLoading) "Загрузка…" else "Открыть")
+            }
+        }
+        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (model.widgetPreview != null) {
+            val preview = model.widgetPreview!!
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AsyncImage(preview, "Итоги тренировки за ${model.widgetDate}", Modifier.fillMaxWidth(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { model.saveWorkoutWidget() }, enabled = !model.busy, modifier = Modifier.weight(1f)) { Text("Скачать PNG") }
+                    Button(onClick = { model.shareWorkoutWidget(context) }, enabled = !model.busy, modifier = Modifier.weight(1f)) { Text("Поделиться") }
+                }
+            }
+        }
+    }
 }
 
 @Composable fun SetRow(model: AppModel, exercise: JSONObject, set: JSONObject, defaults: JSONObject, logged: JSONObject?, delete: (JSONObject) -> Unit) {

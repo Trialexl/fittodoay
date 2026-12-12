@@ -40,6 +40,8 @@ import sh.calvin.reorderable.*
     var createOpen by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<CatalogExercise?>(null) }
     var placement by remember { mutableStateOf<CatalogExercise?>(null) }
+    var editing by remember { mutableStateOf<CatalogExercise?>(null) }
+    var deleting by remember { mutableStateOf<CatalogExercise?>(null) }
     val filters = CatalogFilters(query, muscles, equipment, difficulty, category)
     val merged = remember(model.catalog, model.customExercises, filters) { mergeCatalog(model.catalog, model.customExercises, filters) }
     fun reload() { limit = 24; model.loadExerciseCatalog(filters, limit) }
@@ -91,9 +93,10 @@ import sh.calvin.reorderable.*
         model.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
         if (!model.catalogLoading && merged.isEmpty()) item { Text("Упражнения не найдены.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(merged, key = { it.key }) { entry ->
-            CatalogExerciseCard(entry, model, model.catalogFacets, { details = entry }, { placement = entry })
+            CatalogExerciseCard(entry, model, model.catalogFacets, { details = entry }, { placement = entry },
+                edit = { editing = entry }, delete = { deleting = entry })
         }
-        if (model.catalog.size >= limit) item {
+        if (model.catalog.size >= limit && model.catalog.size < (model.catalogFacets.optInt("total", Int.MAX_VALUE))) item {
             OutlinedButton(onClick = { limit += 24; model.loadExerciseCatalog(filters, limit) }, modifier = Modifier.fillMaxWidth(), enabled = !model.catalogLoading) { Text("Показать ещё") }
         }
     }
@@ -102,11 +105,14 @@ import sh.calvin.reorderable.*
         filtersOpen = false; limit = 24; model.loadExerciseCatalog(updated.copy(query = query), limit)
     }, { filtersOpen = false })
     if (createOpen) CatalogCustomExerciseDialog(model, model.catalogFacets, { created -> details = CatalogExercise(CatalogSource.Custom, created); createOpen = false }, { createOpen = false })
+    editing?.let { entry -> CatalogCustomExerciseDialog(model, model.catalogFacets, { updated -> details = CatalogExercise(CatalogSource.Custom, updated); editing = null }, { editing = null }, edit = entry.value) }
+    deleting?.let { entry -> ConfirmDelete("упражнение «${entry.value.text("name")}»", { deleting = null }) {
+        model.deleteCustomExercise(entry.value.getInt("id")) { deleting = null } } }
     details?.let { entry -> ExerciseInfo(entry.value, model, entry.source) { details = null } }
     placement?.let { entry -> AddExerciseWizard(entry, model) { placement = null } }
 }
 
-@Composable private fun CatalogExerciseCard(entry: CatalogExercise, model: AppModel, facets: JSONObject, info: () -> Unit, add: () -> Unit) {
+@Composable private fun CatalogExerciseCard(entry: CatalogExercise, model: AppModel, facets: JSONObject, info: () -> Unit, add: () -> Unit, edit: () -> Unit, delete: () -> Unit) {
     val exercise = entry.value
     val imageUrl = when (entry.source) {
         CatalogSource.System -> exercise.array("images").firstOrNull()?.text("path")?.let(::exerciseImageUrl)
@@ -131,6 +137,10 @@ import sh.calvin.reorderable.*
                 Text(metadata.filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = info) { Icon(Icons.Outlined.Info, "Информация о ${exercise.text("name")}") }
+            if (entry.source == CatalogSource.Custom) {
+                IconButton(onClick = edit, enabled = !model.catalogWriting) { Icon(Icons.Outlined.Edit, "Изменить ${exercise.text("name")}", Modifier.size(20.dp)) }
+                IconButton(onClick = delete, enabled = !model.catalogWriting) { Icon(Icons.Outlined.Delete, "Удалить ${exercise.text("name")}", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
+            }
             IconButton(onClick = add) { Icon(Icons.Outlined.Add, "Добавить ${exercise.text("name")} в программу", tint = MaterialTheme.colorScheme.primary) }
         }
     }
@@ -170,12 +180,19 @@ private fun facetLabel(facets: JSONObject, kind: String, value: String): String 
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun CatalogCustomExerciseDialog(model: AppModel, facets: JSONObject, created: (JSONObject) -> Unit, dismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }; var description by remember { mutableStateOf("") }
-    var muscles by remember { mutableStateOf(setOf<String>()) }; var equipment by remember { mutableStateOf("") }
-    var difficulty by remember { mutableStateOf("") }; var category by remember { mutableStateOf("") }
-    var hasWeight by remember { mutableStateOf(true) }; var hasTime by remember { mutableStateOf(false) }
+@Composable fun CatalogCustomExerciseDialog(model: AppModel, facets: JSONObject, saved: (JSONObject) -> Unit, dismiss: () -> Unit, edit: JSONObject? = null) {
+    var name by remember { mutableStateOf(edit?.text("name") ?: "") }
+    var description by remember { mutableStateOf(edit?.text("description") ?: "") }
+    var muscles by remember {
+        mutableStateOf(edit?.optJSONArray("primary_muscles")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: setOf())
+    }
+    var equipment by remember { mutableStateOf(edit?.text("equipment") ?: "") }
+    var difficulty by remember { mutableStateOf(edit?.text("difficulty") ?: "") }
+    var category by remember { mutableStateOf(edit?.text("category") ?: "") }
+    var hasWeight by remember { mutableStateOf(edit?.optBoolean("has_weight", true) ?: true) }
+    var hasTime by remember { mutableStateOf(edit?.optBoolean("has_time", false) ?: false) }
     var photo by remember { mutableStateOf<UploadFile?>(null) }
+    val editing = edit != null
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     var preparing by remember { mutableStateOf(false) }
     fun close() {
@@ -192,7 +209,7 @@ private fun facetLabel(facets: JSONObject, kind: String, value: String): String 
             finally { preparing = false }
         }
     }
-    DetailSurface("Новое упражнение", tag = "custom-exercise-form", dismiss = ::close, compact = true) {
+    DetailSurface(if (editing) "Редактировать упражнение" else "Новое упражнение", tag = "custom-exercise-form", dismiss = ::close, compact = true) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Field("Название", name, { name = it }); Field("Описание", description, { description = it })
@@ -207,8 +224,10 @@ private fun facetLabel(facets: JSONObject, kind: String, value: String): String 
                 Text("Упражнение на время", Modifier.weight(1f)); Switch(hasTime, { hasTime = it })
             }
             OutlinedButton(onClick = { launcher.launch(arrayOf("image/jpeg", "image/png", "image/webp")) }, enabled = !preparing && !model.catalogWriting, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.PhotoCamera, null); Spacer(Modifier.width(8.dp)); Text(photo?.name ?: if (preparing) "Подготовка фото…" else "Добавить фото")
+                Icon(Icons.Outlined.PhotoCamera, null); Spacer(Modifier.width(8.dp))
+                Text(photo?.name ?: if (preparing) "Подготовка фото…" else if (editing) "Заменить фото" else "Добавить фото")
             }
+            if (editing && photo == null) Text("Без нового файла текущее фото сохранится.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = ::close, Modifier.weight(1f), enabled = !model.catalogWriting) { Text("Отмена") }
@@ -220,8 +239,9 @@ private fun facetLabel(facets: JSONObject, kind: String, value: String): String 
                     add("equipment" to equipment); add("difficulty" to difficulty); add("category" to category)
                     add("has_weight" to hasWeight.toString()); add("has_time" to hasTime.toString()); add("default_sets" to "3"); add("default_reps" to "10"); add("default_time" to "30"); add("default_rest" to "60")
                 }
-                model.createCustomExercise(fields, upload) { result -> photo = null; upload?.file?.delete(); created(result) }
-            }, Modifier.weight(1f), enabled = !model.catalogWriting && name.isNotBlank() && muscles.isNotEmpty() && equipment.isNotBlank() && difficulty.isNotBlank() && category.isNotBlank()) { Text("Создать") }
+                if (editing) model.updateCustomExercise(edit!!.getInt("id"), fields, upload) { result -> photo = null; upload?.file?.delete(); saved(result) }
+                else model.createCustomExercise(fields, upload) { result -> photo = null; upload?.file?.delete(); saved(result) }
+            }, Modifier.weight(1f), enabled = !model.catalogWriting && name.isNotBlank() && muscles.isNotEmpty() && equipment.isNotBlank() && difficulty.isNotBlank() && category.isNotBlank()) { Text(if (editing) "Сохранить" else "Создать") }
         }
     }
 }

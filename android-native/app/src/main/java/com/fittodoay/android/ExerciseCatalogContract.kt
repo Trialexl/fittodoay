@@ -45,9 +45,43 @@ fun customExerciseMatches(exercise: JSONObject, filters: CatalogFilters): Boolea
         (filters.category.isEmpty() || exercise.text("category") in filters.category)
 }
 
+/** The bundled system catalog is filtered locally with the same OR-within / AND-across rule.
+ * Bundled rows carry canonical English facet values (`equipment_value`, `difficulty_value`,
+ * `category_value`); server rows expose only the localized labels the serializer emits. */
+fun systemExerciseMatches(exercise: JSONObject, filters: CatalogFilters): Boolean {
+    val query = normalizedSearch(filters.query)
+    val searchable = normalizedSearch(
+        exercise.text("name") + " " + exercise.text("english_name") + " " + exercise.text("description"))
+    val muscles = exercise.optJSONArray("primary_muscles")?.let { values ->
+        (0 until values.length()).map { values.optString(it) }.toSet()
+    }.orEmpty() + exercise.optJSONArray("secondary_muscles")?.let { values ->
+        (0 until values.length()).map { values.optString(it) }.toSet()
+    }.orEmpty()
+    fun facetValue(kind: String) = exercise.text("${kind}_value").ifBlank { exercise.text(kind) }
+    return (query.isBlank() || query.split(Regex("\\s+")).all { it in searchable }) &&
+        (filters.muscles.isEmpty() || muscles.any(filters.muscles::contains)) &&
+        (filters.equipment.isEmpty() || facetValue("equipment") in filters.equipment) &&
+        (filters.difficulty.isEmpty() || facetValue("difficulty") in filters.difficulty) &&
+        (filters.category.isEmpty() || facetValue("category") in filters.category)
+}
+
+fun filterSystemCatalog(exercises: List<JSONObject>, filters: CatalogFilters): List<JSONObject> =
+    exercises.filter { systemExerciseMatches(it, filters) }
+
+/** `system` arrives already filtered — by the server when online, or by
+ * [filterSystemCatalog] when reading the bundled offline catalog. */
 fun mergeCatalog(system: List<JSONObject>, custom: List<JSONObject>, filters: CatalogFilters): List<CatalogExercise> =
     custom.filter { customExerciseMatches(it, filters) }.map { CatalogExercise(CatalogSource.Custom, it) } +
         system.map { CatalogExercise(CatalogSource.System, it) }
+
+/** The bundled asset stores the complete offline catalog under a single key. */
+fun parseBundledCatalog(value: JSONObject): List<JSONObject> = value.array("items")
+
+fun replaceCustomExercise(list: List<JSONObject>, updated: JSONObject): List<JSONObject> =
+    list.map { if (it.optInt("id") == updated.optInt("id")) updated else it }
+
+fun removeCustomExercise(list: List<JSONObject>, id: Int): List<JSONObject> =
+    list.filter { it.optInt("id") != id }
 
 data class PlacementRow(val key: String, val name: String, val pending: Boolean = false)
 

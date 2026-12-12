@@ -211,7 +211,13 @@ fun scheduleLabel(day: JSONObject): String {
             val custom = catalogSource == CatalogSource.Custom || catalogSource == null && source.opt("id") !is String
             val path = if (!custom) "/api/exercises/$id/" else "/api/exercises/custom/$id/"
             detail = model.api.call(path) as JSONObject
-        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; detailError = "Не удалось загрузить подробную технику" }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // The bundled APK catalog keeps full detail available offline.
+            val bundled = if (catalogSource != CatalogSource.Custom) model.bundledExercise(source.text("id")) else null
+            if (bundled != null) detail = bundled
+            else detailError = "Не удалось загрузить подробную технику"
+        }
         finally { loading = false }
     }
     val galleryScope = rememberCoroutineScope()

@@ -208,6 +208,12 @@ def build_program_trends(
     exercise_weight_count: Dict[tuple, Dict[date, int]] = defaultdict(
         lambda: defaultdict(int)
     )
+    exercise_reps_sum: Dict[tuple, Dict[date, int]] = defaultdict(
+        lambda: defaultdict(int)
+    )
+    exercise_reps_count: Dict[tuple, Dict[date, int]] = defaultdict(
+        lambda: defaultdict(int)
+    )
     exercise_meta: Dict[tuple, Dict] = {}
 
     for log in logs:
@@ -240,6 +246,9 @@ def build_program_trends(
         if log.actual_weight is not None:
             exercise_weight_sum[group_key][workout_date] += float(log.actual_weight)
             exercise_weight_count[group_key][workout_date] += 1
+        if log.actual_reps is not None:
+            exercise_reps_sum[group_key][workout_date] += log.actual_reps
+            exercise_reps_count[group_key][workout_date] += 1
 
     if not folder_names:
         return [], None, None
@@ -283,10 +292,17 @@ def build_program_trends(
                     if weight_count > 0
                     else None
                 )
+                reps_count = exercise_reps_count[group_key].get(current, 0)
+                avg_reps = (
+                    exercise_reps_sum[group_key][current] / reps_count
+                    if reps_count > 0
+                    else None
+                )
                 points.append(
                     {
                         "date": current.isoformat(),
                         "load": None if value is None else round(value, 2),
+                        "avg_reps": None if avg_reps is None else round(avg_reps, 2),
                         "avg_weight": (
                             None if avg_weight is None else round(avg_weight, 2)
                         ),

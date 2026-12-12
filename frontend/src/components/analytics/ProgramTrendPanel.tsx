@@ -31,7 +31,12 @@ import {
   type TooltipContentProps,
 } from "recharts";
 
-type TrendSeriesPoint = { date: string; load: number };
+type TrendSeriesPoint = {
+  date: string;
+  load: number | null;
+  avg_reps?: number | null;
+  avg_weight?: number | null;
+};
 type TrendExercise = {
   template_exercise_id: number;
   exercise_name: string;
@@ -360,6 +365,19 @@ export const ProgramTrendPanel = () => {
       active={props.active}
       payload={props.payload as ReadonlyArray<ChartTooltipEntry> | undefined}
       granularity={activeGranularity}
+      detailLines={view === "exercises" ? (entry) => {
+        const series = effectiveSeries.find((item) => String(item.key) === String(entry.dataKey ?? entry.name));
+        const iso = (entry.payload as { iso?: string })?.iso;
+        const point = series?.points.find((item) => item.iso === iso);
+        if (!series || !point) return [];
+        const source = selectedFolder?.exercises.find((item) => item.template_exercise_id === series.key);
+        const raw = source?.series.find((item) => item.date === iso);
+        return buildExerciseTooltipDetails({
+          load: point.value,
+          avg_reps: raw?.avg_reps ?? null,
+          avg_weight: raw?.avg_weight ?? null,
+        }).filter((line) => !line.startsWith("Нагрузка:"));
+      } : undefined}
     />
   );
 
@@ -706,9 +724,27 @@ type ChartTooltipProps = {
   active?: boolean;
   payload?: ReadonlyArray<ChartTooltipEntry>;
   granularity: "day" | "week";
+  detailLines?: (entry: ChartTooltipEntry) => string[];
 };
 
-const ChartTooltipContent = ({ active, payload, granularity }: ChartTooltipProps) => {
+export const buildExerciseTooltipDetails = (point: {
+  load?: number | null;
+  avg_reps?: number | null;
+  avg_weight?: number | null;
+}) =>
+  [
+    point.load !== null && point.load !== undefined
+      ? `Нагрузка: ${Number(point.load).toFixed(1)}`
+      : null,
+    point.avg_reps !== null && point.avg_reps !== undefined
+      ? `Средние повторы: ${Number(point.avg_reps).toFixed(1)} повт.`
+      : null,
+    point.avg_weight !== null && point.avg_weight !== undefined
+      ? `Средний вес: ${Number(point.avg_weight).toFixed(1)} кг`
+      : null,
+  ].filter((line): line is string => line !== null);
+
+const ChartTooltipContent = ({ active, payload, granularity, detailLines }: ChartTooltipProps) => {
   if (!active || !payload || payload.length === 0) {
     return null;
   }
@@ -724,17 +760,28 @@ const ChartTooltipContent = ({ active, payload, granularity }: ChartTooltipProps
     <div className="rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 shadow">
       {labelText && <p className="font-semibold">{labelText}</p>}
       <div className="mt-1 space-y-0.5">
-        {visibleEntries.map((entry) => (
-          <div
-            key={String(entry.dataKey ?? entry.name)}
-            className="flex items-center justify-between gap-2"
-          >
-            <span className="truncate" style={{ color: entry.color ?? "#1f2937" }}>
-              {entry.name ?? entry.dataKey}
-            </span>
-            <span className="font-semibold text-slate-900">{Number(entry.value ?? 0).toFixed(1)}</span>
+      {visibleEntries.map((entry) => {
+        const extra = detailLines?.(entry) ?? [];
+        const normalizedKey = String(entry.dataKey ?? entry.name);
+        return (
+          <div key={normalizedKey}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate" style={{ color: entry.color ?? "#1f2937" }}>
+                {entry.name ?? entry.dataKey}
+              </span>
+              {extra.length ? (
+                <span className="space-y-0.5 text-right">
+                  {extra.map((line) => (
+                    <p key={line} className="font-semibold text-slate-900">{line}</p>
+                  ))}
+                </span>
+              ) : (
+                <span className="font-semibold text-slate-900">{Number(entry.value ?? 0).toFixed(1)}</span>
+              )}
+            </div>
           </div>
-        ))}
+        );
+      })}
       </div>
     </div>
   );

@@ -77,7 +77,7 @@ fun plotDate(date: String): String = runCatching { java.time.LocalDate.parse(dat
 
 /** Charts share data, colors and selection details; libraries own drawing and hit testing. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable fun MetricPlot(lines: List<TrendLine>, style: String, tag: String, label: String = "Нагрузка", zero: Boolean = true, monthLabels: Boolean = false, onDateOpen: ((String) -> Unit)? = null) {
+@Composable fun MetricPlot(lines: List<TrendLine>, style: String, tag: String, label: String = "Нагрузка", zero: Boolean = true, monthLabels: Boolean = false, onDateOpen: ((String) -> Unit)? = null, pointDetail: (String) -> String = { "" }) {
     var focus by remember(lines) { mutableStateOf<String?>(null) }
     var allSeries by remember { mutableStateOf(false) }
     val shown = lines.filter { focus == null || it.key == focus }
@@ -97,7 +97,8 @@ fun plotDate(date: String): String = runCatching { java.time.LocalDate.parse(dat
     var selectedSeries by remember(shown, style) { mutableIntStateOf(0) }
     val period = style in listOf("columns", "pie")
     val selectedDate = selected?.coerceIn(dates.indices)
-    val description = if (selectedDate == null) "Нажмите на график, чтобы посмотреть значения" else if (period) "За выбранный период" else dates[selectedDate]
+    val selectedDetail = if (selectedDate == null) "" else pointDetail(dates[selectedDate])
+    val description = if (selectedDate == null) "Нажмите на график, чтобы посмотреть значения" else if (period) "За выбранный период" else listOf(dates[selectedDate], selectedDetail).filter { it.isNotBlank() }.joinToString(", ")
     Column(Modifier.testTag("$tag-panel"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         key(shown, style) {

@@ -71,6 +71,78 @@ it("offers the backend widget when the workout is complete", async () => {
   );
 });
 
+it("keeps the 10s final rest even when the exercise above is unfinished", async () => {
+  const twoExercisePlan: WorkoutPlan = {
+    ...plan,
+    folders: [{
+      id: 1,
+      name: "Rest regression",
+      templates: [{
+        id: 1,
+        name: "День",
+        exercises: [
+          {
+            template_exercise_id: 1,
+            source: { id: 1, name: "Верхнее", type: "system", has_weight: true },
+            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
+            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
+          },
+          {
+            template_exercise_id: 2,
+            source: { id: 2, name: "Нижнее", type: "system", has_weight: true },
+            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
+            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
+          },
+        ],
+      }],
+    }],
+    logs: [],
+  };
+  await act(async () => { render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
+    <Checklist plan={twoExercisePlan} refresh={mocks.refresh} headerDate={plan.date} dailyLoad={0} onOpenCalendar={vi.fn()} />
+  </SWRConfig>); });
+  const sets = screen.getAllByRole("button", { name: "Отметить подход 1" });
+  fireEvent.click(sets[1]);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("10");
+});
+
+it("uses the configured set rest while an exercise below stays unfinished", async () => {
+  const twoExercisePlan: WorkoutPlan = {
+    ...plan,
+    folders: [{
+      id: 1,
+      name: "Rest regression",
+      templates: [{
+        id: 1,
+        name: "День",
+        exercises: [
+          {
+            template_exercise_id: 1,
+            source: { id: 1, name: "Верхнее", type: "system", has_weight: true },
+            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
+            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
+          },
+          {
+            template_exercise_id: 2,
+            source: { id: 2, name: "Нижнее", type: "system", has_weight: true },
+            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
+            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
+          },
+        ],
+      }],
+    }],
+    logs: [],
+  };
+  await act(async () => { render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
+    <Checklist plan={twoExercisePlan} refresh={mocks.refresh} headerDate={plan.date} dailyLoad={0} onOpenCalendar={vi.fn()} />
+  </SWRConfig>); });
+  const sets = screen.getAllByRole("button", { name: "Отметить подход 1" });
+  fireEvent.click(sets[0]);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("1:00");
+});
+
 it("renders policy numbers and removes confirmation after a successful write while readback is delayed", async () => {
   await act(async () => { render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
     <Checklist plan={plan} refresh={mocks.refresh} headerDate={plan.date} dailyLoad={0} onOpenCalendar={vi.fn()} />

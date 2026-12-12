@@ -126,7 +126,20 @@ fun analyticsWeightRows(rows: List<JSONObject>, range: String, today: LocalDate 
 
 @Composable fun Chart(rows: List<JSONObject>, metric: String, onDateOpen: ((String) -> Unit)? = null) {
     val data = rows.filter { !it.isNull(metric) && it.optDouble(metric, Double.NaN).isFinite() }.sortedBy { it.text("date") }
-    val label = when (metric) { "weight_kg" -> "Вес тела, кг"; "avg_weight" -> "Средний вес, кг"; else -> "Нагрузка" }
+    val label = when (metric) {
+        "weight_kg" -> "Вес тела, кг"; "avg_weight" -> "Средний вес, кг"
+        "avg_reps" -> "Средние повторы"; else -> "Нагрузка"
+    }
     val line = TrendLine(metric, label, data.associate { it.text("date") to it.optDouble(metric) })
-    MetricPlot(listOf(line), "line", "chart-$metric", label, zero = metric == "load", onDateOpen = onDateOpen)
+    MetricPlot(listOf(line), "line", "chart-$metric", label, zero = metric == "load", onDateOpen = onDateOpen,
+        pointDetail = { date -> exercisePointDetail(data.firstOrNull { it.text("date") == date }) })
+}
+
+/** Selected-point metadata shown below the chart and read by accessibility. */
+fun exercisePointDetail(row: JSONObject?): String {
+    if (row == null) return ""
+    val parts = mutableListOf<String>()
+    if (!row.isNull("avg_weight")) parts.add("средний вес ${plotPointNumber(row.optDouble("avg_weight"))} кг")
+    if (!row.isNull("avg_reps")) parts.add("средние повторы ${plotPointNumber(row.optDouble("avg_reps"))}")
+    return parts.joinToString(", ")
 }
