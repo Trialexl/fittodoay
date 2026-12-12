@@ -6,6 +6,11 @@ from django.db import models
 from django.utils import timezone
 
 
+def avatar_upload_to(instance: "UserProfile", filename: str) -> str:
+    ext = filename.split(".")[-1] if "." in filename else "jpg"
+    return f"social/avatars/{instance.user_id}/{filename}.{ext}" if not filename.startswith("social/avatars/") else filename
+
+
 class UserManager(BaseUserManager):
     """Manager that uses email as the unique identifier."""
 
@@ -76,6 +81,14 @@ class UserProfile(models.Model):
         INTERMEDIATE = "intermediate", "Средний"
         ADVANCED = "advanced", "Продвинутый"
 
+    class WorkoutVisibility(models.TextChoices):
+        FOLLOWERS = "followers", "Подписчики"
+        NOBODY = "nobody", "Никто"
+
+    class FollowPolicy(models.TextChoices):
+        OPEN = "open", "Открытый"
+        APPROVAL = "approval", "По заявке"
+
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     goal = models.CharField(max_length=32, choices=Goal.choices)
     gender = models.CharField(max_length=16, choices=Gender.choices)
@@ -87,6 +100,13 @@ class UserProfile(models.Model):
     health_limitations = models.TextField(blank=True)
     preferred_schedule_notes = models.CharField(
         max_length=255, blank=True, help_text="Дополнительные пожелания к графику"
+    )
+    avatar = models.ImageField(upload_to=avatar_upload_to, blank=True, null=True)
+    workout_visibility = models.CharField(
+        max_length=16, choices=WorkoutVisibility.choices, default=WorkoutVisibility.NOBODY
+    )
+    follow_policy = models.CharField(
+        max_length=16, choices=FollowPolicy.choices, default=FollowPolicy.OPEN
     )
     llm_preferences = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)

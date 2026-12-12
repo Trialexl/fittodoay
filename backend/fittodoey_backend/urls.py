@@ -35,6 +35,7 @@ urlpatterns = [
     path("api/programs/", include("programs.urls")),
     path("api/workouts/", include("workouts.urls")),
     path("api/analytics/", include("analytics.urls")),
+    path("api/social/", include("social.urls")),
     path("api/", include("mcp_gateway.urls")),
     path("oauth/", include("mcp_gateway.urls_oauth")),
 ]

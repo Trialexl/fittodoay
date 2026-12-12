@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "programs",
     "workouts",
     "analytics",
+    "social",
     "mcp_gateway",
 ]
 
