@@ -19,6 +19,7 @@ const links = [
   { href: "/analytics", label: "Аналитика" },
   { href: "/technique-review", label: "Техника" },
   { href: "/assistant", label: "Помощник" },
+  { href: "/social", label: "Сообщество" },
 ];
 
 const accentOptions = [
