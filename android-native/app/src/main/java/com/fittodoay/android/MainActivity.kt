@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
             },
             bottomBar = {
                 if (model.token.isNotEmpty()) {
-                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.SmartDisplay, Icons.Outlined.AutoAwesome, Icons.Outlined.Person)
+                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.SmartDisplay, Icons.Outlined.AutoAwesome, Icons.Outlined.Groups, Icons.Outlined.Person)
                     Column(Modifier.navigationBarsPadding()) {
                     if (!wide) NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp, modifier = Modifier.heightIn(min = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 96.dp else 72.dp).testTag("bottom-navigation"), windowInsets = WindowInsets(0, 0, 0, 0)) { Screen.entries.filter { it != Screen.Settings }.forEachIndexed { i, screen ->
                         NavigationBarItem(selected = screen == model.screen,
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxSize().padding(padding)) {
                 if (wide && model.token.isNotEmpty()) NavigationRail(
                     modifier = Modifier.fillMaxHeight().testTag("side-navigation"), containerColor = scheme.surface) {
-                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.SmartDisplay, Icons.Outlined.AutoAwesome, Icons.Outlined.Person)
+                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.SmartDisplay, Icons.Outlined.AutoAwesome, Icons.Outlined.Groups, Icons.Outlined.Person)
                     Screen.entries.filter { it != Screen.Settings }.forEachIndexed { index, screen ->
                         NavigationRailItem(selected = model.screen == screen, onClick = { model.navigate(screen) },
                             modifier = Modifier.semantics { contentDescription = screen.title },
@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Analytics -> AnalyticsScreen(model)
                     Screen.Technique -> TechniqueScreen(model)
                     Screen.Assistant -> AssistantScreen(model)
+                    Screen.Social -> SocialScreen(model)
                     Screen.Settings -> SettingsScreen(model)
                 } } }
                 }
