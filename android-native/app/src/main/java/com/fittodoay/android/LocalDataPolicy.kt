@@ -6,9 +6,9 @@ import java.net.URLDecoder
 
 class LocalDataUnavailableException : java.io.IOException("Данные ещё не сохранены на устройстве. Подключитесь к интернету для первой загрузки.")
 
-/** Authentication and music are never written to the application data mirror. */
+/** Authentication, social data, and music are never written to the application data mirror. */
 fun isLocalDataPath(path: String): Boolean = path.startsWith("/api/") &&
-    !path.startsWith("/api/auth/") && !path.startsWith("/api/workouts/music/")
+    !path.startsWith("/api/auth/") && !path.startsWith("/api/social/") && !path.startsWith("/api/workouts/music/")
 
 fun isTransientLocalFailure(error: Exception): Boolean = error is java.io.IOException &&
     (error !is ApiException || error.status in listOf(408, 429) || error.status >= 500)
