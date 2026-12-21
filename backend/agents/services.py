@@ -29,7 +29,11 @@ from agents.models import (
 from agents.plans import ProgramPlanSerializer
 from workouts.models import Exercise_DB
 from workouts.models import WorkoutDay, WorkoutSetLog
-from workouts.recommendations import generate_recommendations_for_day
+from workouts.recommendations import (
+    generate_recommendations_for_day,
+    matches_source,
+    source_key,
+)
 from workouts.progression import record_analysis, validate_policy_action
 from exercises.search import (
     normalize,
@@ -2087,6 +2091,7 @@ class LLMProgramChatService:
         plan = day.plan_snapshot or {}
         templates: List[Dict[str, Any]] = []
         all_te_ids: set[int] = set()
+        source_keys = {}
         for folder in plan.get("folders", []):
             folder_id = folder.get("id")
             try:
@@ -2116,6 +2121,7 @@ class LLMProgramChatService:
                         continue
                     template_te_ids.add(normalized_te_id)
                     all_te_ids.add(normalized_te_id)
+                    source_keys[normalized_te_id] = source_key(exercise.get("source"))
                 templates.append(
                     {
                         "template_id": template_id,
@@ -2124,7 +2130,11 @@ class LLMProgramChatService:
                         "template_exercise_ids": template_te_ids,
                     }
                 )
-        return {"templates": templates, "template_exercise_ids": all_te_ids}
+        return {
+            "templates": templates,
+            "template_exercise_ids": all_te_ids,
+            "source_keys": source_keys,
+        }
 
     def _compute_log_load(self, log: WorkoutSetLog) -> float:
         if log.actual_weight is not None and log.actual_reps is not None:
@@ -2316,7 +2326,8 @@ class LLMProgramChatService:
     ) -> List[Dict[str, Any]]:
         stats: Dict[int, Dict[str, Any]] = {}
         for day, _ids in day_entries:
-            te_ids = self._extract_program_template_exercise_ids(day, program_id)
+            snapshot = self._extract_program_templates_from_snapshot(day, program_id)
+            te_ids = snapshot["template_exercise_ids"]
             if not te_ids:
                 continue
             logs = [
@@ -2330,7 +2341,7 @@ class LLMProgramChatService:
                 if not te:
                     continue
                 source = te.exercise or te.custom_exercise
-                if not source:
+                if not source or not matches_source(te, snapshot["source_keys"][te.id]):
                     continue
                 bucket = stats.setdefault(
                     te.id,

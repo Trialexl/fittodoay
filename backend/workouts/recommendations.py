@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Dict, List, Optional
 
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Max
 
 from programs.models import TemplateExercise
 from workouts.models import WorkoutDay, WorkoutSetLog
@@ -59,6 +59,20 @@ def _round_weight_up(value: Decimal) -> float:
     return float(rounded)
 
 
+def source_key(source):
+    if not source or source.get("id") is None:
+        return None
+    return source.get("type"), str(source["id"])
+
+
+def matches_source(te, key):
+    if key is None:  # Older snapshots lack source metadata.
+        return True
+    if te.exercise_id is not None:
+        return key == ("system", str(te.exercise_id))
+    return key == ("custom", str(te.custom_exercise_id))
+
+
 def _build_snapshot_index(day: WorkoutDay):
     plan = day.plan_snapshot or {}
     template_index: Dict[int, Dict] = {}
@@ -84,6 +98,7 @@ def _build_snapshot_index(day: WorkoutDay):
                     "template_id": template_id,
                     "template_name": template_name,
                     "expected_sets": len(exercise.get("sets") or []),
+                    "source_key": source_key(exercise.get("source")),
                 }
     return template_index, folder_names
 
@@ -255,12 +270,29 @@ def generate_recommendations_for_day(day: WorkoutDay) -> List[Dict]:
             id__in=te_ids, template__folder__user_id=day.user_id
         ).select_related("template__folder", "exercise", "custom_exercise")
     }
-    history_counts = {
-        row["template_exercise_id"]: row["total"]
-        for row in WorkoutSetLog.objects.filter(template_exercise_id__in=te_ids)
-        .exclude(workout_day=day)
-        .values("template_exercise_id")
-        .annotate(total=Count("id"))
+    # A skipped exercise can have history older than the last template session.
+    history = (
+        WorkoutSetLog.objects.filter(
+            workout_day__user_id=day.user_id,
+            workout_day__date__lt=day.date,
+            template_exercise__template_id__in={
+                te.template_id for te in templates.values()
+            },
+        )
+        .values("template_exercise__template_id", "template_exercise_id")
+        .annotate(last_date=Max("workout_day__date"))
+    )
+    performed_templates = {row["template_exercise__template_id"] for row in history}
+    last_dates = {
+        row["template_exercise_id"]: row["last_date"]
+        for row in history
+        if row["template_exercise_id"] in templates
+    }
+    previous = {
+        past.date: _build_snapshot_index(past)[0]
+        for past in WorkoutDay.objects.filter(
+            user_id=day.user_id, date__in=set(last_dates.values())
+        )
     }
     logs = (
         WorkoutSetLog.objects.filter(workout_day=day, template_exercise_id__in=te_ids)
@@ -285,12 +317,19 @@ def generate_recommendations_for_day(day: WorkoutDay) -> List[Dict]:
             ):
                 continue
             te = templates.get(te_id)
-            if not te:
+            if not te or not matches_source(te, meta["source_key"]):
+                continue
+            # Preserve the legacy first-workout behavior, but require a baseline
+            # for a new or replaced exercise in a previously performed template.
+            prior = previous.get(last_dates.get(te_id), {}).get(te_id)
+            if te.template_id in performed_templates and (
+                not prior or prior["source_key"] != meta["source_key"]
+            ):
                 continue
             recommendation = _build_recommendation(
                 te,
                 logs_by_te.get(te_id, []),
-                is_first_time=history_counts.get(te_id, 0) == 0,
+                is_first_time=prior is None,
             )
             if recommendation:
                 folder_recs.append(

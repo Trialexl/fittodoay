@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -10,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from analytics.services import _compute_load
 from workouts.models import WorkoutDay
-from workouts.recommendations import generate_recommendations_for_day
+from workouts.recommendations import generate_recommendations_for_day, source_key
 
 
 WIDTH = 1080
@@ -45,6 +44,7 @@ def _active_exercises(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
                     {
                         "id": int(exercise["template_exercise_id"]),
                         "name": source.get("name") or "Упражнение",
+                        "source_key": source_key(source),
                         "sets": exercise.get("sets") or [],
                         "template_name": template.get("name") or "Тренировка",
                     }
@@ -63,7 +63,7 @@ def _logs_by_exercise(day: WorkoutDay) -> dict[int, list[Any]]:
 
 
 def _find_previous_matching_day(
-    day: WorkoutDay, active_ids: set[int]
+    day: WorkoutDay, lineup: dict[int, tuple | None]
 ) -> WorkoutDay | None:
     candidates = (
         WorkoutDay.objects.filter(
@@ -75,16 +75,14 @@ def _find_previous_matching_day(
         .order_by("-date")
     )
     for candidate in candidates:
-        candidate_ids = {
-            item["id"] for item in _active_exercises(candidate.plan_snapshot)
+        candidate_lineup = {
+            item["id"]: item["source_key"]
+            for item in _active_exercises(candidate.plan_snapshot)
         }
-        logged_ids = {
-            int(value)
-            for value in candidate.set_logs.exclude(
-                template_exercise_id=None
-            ).values_list("template_exercise_id", flat=True)
-        }
-        if candidate_ids == active_ids and active_ids.issubset(logged_ids):
+        if candidate_lineup != lineup:
+            continue
+        logged_ids = {log.template_exercise_id for log in candidate.set_logs.all()}
+        if lineup.keys() <= logged_ids:
             return candidate
     return None
 
@@ -146,9 +144,9 @@ def _recommendation_text(item: dict[str, Any]) -> str:
 
 def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
     exercises = _active_exercises(day.plan_snapshot)
-    active_ids = {item["id"] for item in exercises}
+    lineup = {item["id"]: item["source_key"] for item in exercises}
     current_logs = _logs_by_exercise(day)
-    previous = _find_previous_matching_day(day, active_ids)
+    previous = _find_previous_matching_day(day, lineup)
     previous_logs = _logs_by_exercise(previous) if previous else {}
 
     current_load = _load(day)
@@ -169,7 +167,9 @@ def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
         old_weights = [float(log.actual_weight) for log in old if log.actual_weight]
         if current_weights and old_weights and max(current_weights) > max(old_weights):
             badge, tone = "вес ↑", "blue"
-        elif current_weights and old_weights and max(current_weights) < max(old_weights):
+        elif (
+            current_weights and old_weights and max(current_weights) < max(old_weights)
+        ):
             badge, tone = "вес ↓", "orange"
         elif previous and current_reps > old_reps:
             badge, tone = f"+{current_reps - old_reps}", "green"

@@ -160,6 +160,12 @@ def build_workout_snapshot(day: WorkoutDay, program_id: int) -> WorkoutAnalysisS
         ):
             continue  # Existing entry was replaced since this workout.
         current = sessions[te_id][0]
+        # Do not expose a replaced source as history in the review context.
+        history = []
+        for session in sessions[te_id][1:4]:
+            if session.source != current.source:
+                break
+            history.append(session)
         previous = similar_dates.get(template["id"])
         defaults = entry.get("defaults") or {}
         sets = entry.get("sets") or []
@@ -177,7 +183,7 @@ def build_workout_snapshot(day: WorkoutDay, program_id: int) -> WorkoutAnalysisS
                     "sets": len(sets),
                 },
                 current_session=current,
-                previous_sessions=tuple(sessions[te_id][1:4]),
+                previous_sessions=tuple(history),
                 previous_similar_workout_date=(
                     previous.isoformat() if previous else None
                 ),
@@ -242,12 +248,7 @@ def decide(exercise: ExerciseAnalysisSnapshot) -> dict[str, Any]:
         and (current.planned_weight is None or any(w is None for w in current.weight))
     ):
         return hold("missing_measurements", "INCOMPLETE_SESSION")
-    # Match source IDs as well as entry IDs: replacing an exercise invalidates its history.
-    history = []
-    for session in exercise.previous_sessions:
-        if session.source != current.source:
-            break
-        history.append(session)
+    history = exercise.previous_sessions
     if not history or not any(session.complete for session in history):
         return hold("baseline_recorded", "FIRST_SESSION")
     minimum_reps = min(current.reps)
