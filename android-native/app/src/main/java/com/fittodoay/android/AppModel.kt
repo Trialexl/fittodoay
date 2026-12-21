@@ -180,6 +180,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var socialPrivacy by mutableStateOf(JSONObject()); private set
     var socialWorkout by mutableStateOf<JSONObject?>(null); private set
     var socialComments by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    private var reviewStart: Int? = null
+    private var reviewDate: String? = null
+    private var reviewDraft = ""
     var chatMode by mutableStateOf("program_edit")
     var preview by mutableStateOf<JSONObject?>(null)
     var restPending by mutableStateOf<JSONObject?>(null); private set
@@ -314,6 +317,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         audio.stop(); pendingCount = 0
         session.write(""); token = ""; plan = JSONObject(); folders = emptyList(); templates = emptyList()
         catalog = emptyList(); customExercises = emptyList(); catalogFacets = JSONObject(); recommendations = emptyList()
+        reviewDraft = ""; reviewDate = null; reviewStart = null; chatMode = "program_edit"
         messages = emptyList(); chatThreads = emptyList(); chatReferences = emptyList(); threadId = null; chatProgram = null; preview = null
         socialFeed = emptyList(); socialPeople = emptyList(); socialFollowers = emptyList(); socialFollowing = emptyList(); socialRequests = emptyList()
         socialNotifications = emptyList(); socialUnreadCount = 0; socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; socialComments = emptyList()
@@ -851,11 +855,31 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     fun discardPreview() = run("preview") { removeLocal("local:preview"); preview = null }
     fun openChat(programId: Int, mode: String = "program_edit", initialMessage: String? = null) {
         if (chatBusy) return
-        val changed = chatProgram != programId
+        val review = mode == "post_workout_review" && initialMessage != null
+        val changed = chatProgram != programId || review || chatMode.startsWith("post_workout")
+        reviewStart = null
+        reviewDate = if (review) date else null
+        reviewDraft = ""
+        chatMode = mode
         chatProgram = programId
         if (changed) { threadId = null; messages = emptyList() }
         run("chat") {
         chatReferences = api.call("/api/programs/templates/?folder=$programId").rows().flatMap { it.array("template_exercises") }
+        if (review) {
+            chatThreads = emptyList()
+            syncBeforeAnalysis()
+            val day = requireNotNull(reviewDate)
+            val thread = api.call("/api/llm-agent/threads/", "POST", obj("program_id" to programId, "title" to "Разбор прогресса · $day")) as JSONObject
+            val id = thread.getInt("id")
+            val result = api.call("/api/llm-agent/threads/$id/messages/", "POST",
+                obj("message" to initialMessage, "mode" to mode, "workout_date" to day)) as JSONObject
+            val reply = result.getJSONObject("assistant")
+            reviewStart = reply.getInt("id")
+            threadId = id
+            messages = listOf(reply)
+            chatMode = "post_workout_chat"
+            return@run
+        }
         var archive = readLocal("local:threads")?.rows().orEmpty()
         try {
             archive = api.all("/api/llm-agent/threads/").rows()
@@ -879,8 +903,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         chatMode = mode
         if (initialMessage != null && mode.startsWith("post_workout")) syncBeforeAnalysis()
         if (initialMessage != null) api.call("/api/llm-agent/threads/$threadId/messages/", "POST", obj("message" to initialMessage, "mode" to mode, "workout_date" to date))
-        messages = api.call("/api/llm-agent/threads/$threadId/messages/").rows()
-        if (mode == "post_workout_review" && initialMessage != null) chatMode = "post_workout_chat"
+        messages = visibleChat(api.call("/api/llm-agent/threads/$threadId/messages/").rows(), reviewStart)
         }
     }
     fun selectChat(thread: JSONObject) = run("chat") {
@@ -891,8 +914,8 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     }
     fun localReviewVideo(reviewId: Int) = if (token.isEmpty()) null else LocalMediaStore(getApplication(), token).reviewVideo(reviewId)
     suspend fun reviewVideo(review: JSONObject): java.io.File = LocalMediaStore(getApplication(), token).downloadReviewVideo(review)
-    fun chatDraft(): String = if (token.isEmpty() || chatProgram == null) "" else drafts().read("local:chat-draft:$chatProgram")?.text("text").orEmpty()
-    fun saveChatDraft(text: String) { if (token.isNotEmpty() && chatProgram != null) drafts().write("local:chat-draft:$chatProgram", obj("text" to text)) }
+    fun chatDraft(): String = if (reviewDate != null) reviewDraft else if (token.isEmpty() || chatProgram == null) "" else drafts().read("local:chat-draft:$chatProgram")?.text("text").orEmpty()
+    fun saveChatDraft(text: String) { if (reviewDate != null) { reviewDraft = text; return }; if (token.isNotEmpty() && chatProgram != null) drafts().write("local:chat-draft:$chatProgram", obj("text" to text)) }
     fun assistantAnswers(): JSONObject = if (token.isEmpty()) JSONObject() else drafts().read("local:assistant-answers") ?: preferences
     fun saveAssistantAnswers(data: JSONObject) { if (token.isNotEmpty()) drafts().write("local:assistant-answers", data) }
     fun send(message: String, onSent: (() -> Unit)? = null) = run("chat") {
@@ -901,18 +924,18 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         val draftBeforeSend = chatDraft(); val program = chatProgram
         drafts().flush()
         if (chatMode.startsWith("post_workout")) syncBeforeAnalysis()
-        api.call("/api/llm-agent/threads/$id/messages/", "POST", obj("message" to message, "mode" to chatMode, "workout_date" to date))
+        api.call("/api/llm-agent/threads/$id/messages/", "POST", obj("message" to message, "mode" to chatMode, "workout_date" to (reviewDate ?: date)))
         if (chatProgram == program && chatDraft() == draftBeforeSend) saveChatDraft("")
         onSent?.invoke()
-        messages = api.call("/api/llm-agent/threads/$id/messages/").rows()
+        messages = visibleChat(api.call("/api/llm-agent/threads/$id/messages/").rows(), reviewStart)
     }
-    fun proposal(messageId: Int, apply: Boolean) = run("chat") {
-        val result = api.call("/api/llm-agent/threads/$threadId/${if (apply) "apply" else "cancel"}/", "POST", obj("message_id" to messageId))
-        messages = api.call("/api/llm-agent/threads/$threadId/messages/").rows()
+    fun proposal(messageId: Int, apply: Boolean, actionIndex: Int? = null) = run("chat") {
+        val result = api.call("/api/llm-agent/threads/$threadId/${if (apply) "apply" else "cancel"}/", "POST", proposalBody(messageId, actionIndex))
+        messages = visibleChat(api.call("/api/llm-agent/threads/$threadId/messages/").rows(), reviewStart)
         load()
         val applied = (result as? JSONObject)?.array("applied").orEmpty()
         val skipped = applied.filter { it.text("status") == "skipped" }
-        notice = if (!apply) "Предложение отклонено" else "Применено: ${applied.size - skipped.size}; пропущено: ${skipped.size}" +
+        notice = if (actionIndex != null) "Изменение исключено" else if (!apply) "Предложение отклонено" else "Применено: ${applied.size - skipped.size}; пропущено: ${skipped.size}" +
             skipped.joinToString(separator = "\n", prefix = if (skipped.isEmpty()) "" else "\n") { it.text("reason", "Действие не удалось применить") }
     }
     fun recommendations() = run { syncBeforeAnalysis(); recommendations = (api.call("/api/workouts/recommendations/?date=$date") as JSONObject).array("folders") }

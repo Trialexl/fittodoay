@@ -114,7 +114,9 @@ import org.json.JSONObject
         } }
         return
     }
-    var input by rememberSaveable(model.chatProgram, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
+    val reviewing = model.chatMode.startsWith("post_workout")
+    val pending = if (reviewing) latestReviewProposal(model.messages) else null
+    var input by rememberSaveable(model.chatProgram, reviewing, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(model.chatDraft()))
     }
     LaunchedEffect(input.text, model.chatProgram) { model.saveChatDraft(input.text) }
@@ -156,8 +158,8 @@ import org.json.JSONObject
         Surface(Modifier.fillMaxSize(), color = popupSurfaceColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
             Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp, vertical = if (imeVisible) 8.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(if (imeVisible) 6.dp else 12.dp)) {
-                Row { Text("AI-помощник", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); TextButton(onClick = dismiss) { Text("Закрыть") } }
-                if (model.chatThreads.size > 1) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(if (reviewing) "Разбор прогресса" else "AI-помощник", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); TextButton(onClick = dismiss) { Text("Закрыть") } }
+                if (showArchive(model.chatMode, model.chatThreads.size)) {
                     TextButton(onClick = { history = !history }, enabled = !model.chatBusy) { Text("История диалогов (${model.chatThreads.size})") }
                     if (history) LazyColumn(Modifier.heightIn(max = 180.dp)) {
                         items(model.chatThreads, key = { it.getInt("id") }) { thread ->
@@ -171,9 +173,17 @@ import org.json.JSONObject
                 model.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("chat-messages"), state = scroll,
                     verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    if (model.messages.isEmpty()) item { Text("Задайте вопрос или опишите, что хотите изменить в программе.") }
+                    if (model.messages.isEmpty() && model.error == null) item {
+                        Text(if (reviewing) "Формируем разбор прогресса…" else "Задайте вопрос или опишите, что хотите изменить в программе.")
+                    }
                     itemsIndexed(model.messages, key = { index, message -> message.text("id").ifBlank { "message-$index" } }, contentType = { _, _ -> "message" }) { _, message ->
                         val userMessage = message.text("role") == "user"
+                        if (reviewing && !userMessage) {
+                            ReviewMessage(message, model.chatReferences, message === pending, model.chatBusy,
+                                open = { exerciseInfo = JSONObject(it.toString()).put("stats_folder_id", model.chatProgram) },
+                                exclude = { model.proposal(message.getInt("id"), false, it) })
+                            return@itemsIndexed
+                        }
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (userMessage) Alignment.End else Alignment.Start) {
                         Card(modifier = Modifier.fillMaxWidth(if (userMessage) .92f else 1f), colors = CardDefaults.cardColors(containerColor = if (userMessage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -210,6 +220,14 @@ import org.json.JSONObject
                         }
                     }
                 }
+                if (pending != null && !imeVisible) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { model.proposal(pending.getInt("id"), false) }, enabled = !model.chatBusy) { Text("Отклонить") }
+                        Button(onClick = { model.proposal(pending.getInt("id"), true) }, enabled = !model.chatBusy, modifier = Modifier.weight(1f)) {
+                            Text("Применить изменения")
+                        }
+                    }
+                }
                 Box(Modifier.fillMaxWidth().height(3.dp)) { if (model.chatBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
                 OutlinedTextField(input, { input = it }, Modifier.weight(1f).onPreviewKeyEvent { event ->
@@ -220,7 +238,7 @@ import org.json.JSONObject
                         } else if (!model.chatBusy && model.threadId != null && input.text.isNotBlank()) submitMessage()
                         true
                     } else false
-                }, label = { Text("Сообщение") }, textStyle = MaterialTheme.typography.bodyMedium, maxLines = if (imeVisible) 3 else 5,
+                }, label = { Text(if (reviewing) "Уточнить рекомендации" else "Сообщение") }, textStyle = MaterialTheme.typography.bodyMedium, maxLines = if (imeVisible) 3 else 5,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { if (!model.chatBusy && model.threadId != null && input.text.isNotBlank()) submitMessage() }))
                 FilledIconButton(onClick = ::submitMessage, enabled = !model.chatBusy && model.threadId != null && input.text.isNotBlank(), modifier = Modifier.size(56.dp)) {
