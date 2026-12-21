@@ -47,6 +47,7 @@ class VisualSnapshotTest {
                         Screen.Analytics -> "Прогресс"
                         Screen.Technique -> "Проверка техники"
                         Screen.Assistant -> "Создать программу с помощником"
+                        Screen.Social -> "Сообщество"
                         Screen.Settings -> "Настройки"
                     }
                     compose.onAllNodesWithText(heading, substring = false).onFirst().assertIsDisplayed()

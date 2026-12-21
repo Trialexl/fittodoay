@@ -44,6 +44,9 @@ import org.json.JSONObject
     val steps = listOf("Основная информация", "Цель", "Режим", "Дополнительные пожелания")
     var chat by remember { mutableStateOf(false) }
     Page {
+        if (model.folders.isNotEmpty()) Panel("Обсудить существующую программу") {
+            model.folders.forEach { program -> TextButton(onClick = { chat = true; model.openChat(program.getInt("id")) }, enabled = !model.busy) { Text(program.text("name")) } }
+        }
         ScreenHeading("", "Создать программу с помощником", "Ответьте на несколько вопросов — и помощник подберёт программу на основе каталога упражнений.")
         model.preview?.let { preview ->
             Panel("Проверьте программу") {
@@ -95,9 +98,6 @@ import org.json.JSONObject
                     "height_cm" to height.replace(',', '.').toDoubleOrNull(), "sessions_per_week" to sessions.toIntOrNull(), "session_duration" to duration.toIntOrNull(), "notes" to notes))
             }
             if (step > 0) TextButton(onClick = { step-- }, enabled = !model.busy) { Text("Назад") }
-        }
-        if (model.folders.isNotEmpty()) Panel("Обсудить существующую программу") {
-            model.folders.forEach { program -> TextButton(onClick = { chat = true; model.openChat(program.getInt("id")) }, enabled = !model.busy) { Text(program.text("name")) } }
         }
     }
     if (chat) ChatDialog(model) { chat = false }

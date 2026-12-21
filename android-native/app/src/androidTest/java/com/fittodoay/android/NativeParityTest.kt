@@ -34,7 +34,12 @@ class NativeParityTest {
     private fun waitRequest() { compose.waitForIdle(); compose.waitUntil(200_000) { !model.anyBusy && !model.draftLoading && !model.refreshing && model.workoutSaving == 0 }; compose.waitForIdle(); assertNull(model.error, model.error) }
     private fun navigate(screen: Screen) {
         check(model.preferences.text("design_version") == "v2")
-        compose.onNodeWithContentDescription(screen.title).performClick(); waitRequest()
+        compose.onNodeWithContentDescription(screen.parentDestination().title).performClick(); waitRequest()
+        if (screen == Screen.Technique) {
+            waitRequest()
+            compose.onNodeWithText("Проверка техники").performClick()
+            waitRequest()
+        }
     }
     private fun visible(text: String): SemanticsNodeInteraction {
         fun candidate(): SemanticsNodeInteraction? {

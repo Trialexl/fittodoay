@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         else snackbar.showSnackbar(message, withDismissAction = true)
     }
     val screenState = key(model.token) { rememberSaveableStateHolder() }
-    BackHandler(enabled = model.token.isNotEmpty() && model.screen != Screen.Workout) { model.navigate(Screen.Workout) }
+    BackHandler(enabled = model.token.isNotEmpty() && model.screen != Screen.Workout) { model.navigate(model.screen.backDestination()) }
     val view = LocalView.current
     val accent = runCatching { Color(android.graphics.Color.parseColor(model.preferences.text("accent_color", "#a855f7"))) }
         .getOrDefault(Color(0xffa855f7))
@@ -104,10 +104,10 @@ class MainActivity : ComponentActivity() {
             },
             bottomBar = {
                 if (model.token.isNotEmpty()) {
-                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.SmartDisplay, Icons.Outlined.AutoAwesome, Icons.Outlined.Groups, Icons.Outlined.Person)
+                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.AutoAwesome, Icons.Outlined.Groups)
                     Column(Modifier.navigationBarsPadding()) {
-                    if (!wide) NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp, modifier = Modifier.heightIn(min = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 96.dp else 72.dp).testTag("bottom-navigation"), windowInsets = WindowInsets(0, 0, 0, 0)) { Screen.entries.filter { it != Screen.Settings }.forEachIndexed { i, screen ->
-                        NavigationBarItem(selected = screen == model.screen,
+                    if (!wide) NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp, modifier = Modifier.heightIn(min = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 96.dp else 72.dp).testTag("bottom-navigation"), windowInsets = WindowInsets(0, 0, 0, 0)) { mainDestinations.forEachIndexed { i, screen ->
+                        NavigationBarItem(selected = screen == model.screen.parentDestination(),
                             modifier = Modifier.semantics { contentDescription = screen.title },
                             onClick = { model.navigate(screen) }, icon = { Icon(icons[i], null, Modifier.size(24.dp)) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = accent.copy(alpha = .09f), selectedIconColor = accent, selectedTextColor = scheme.onSurface, unselectedIconColor = scheme.onSurfaceVariant),
@@ -120,9 +120,9 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxSize().padding(padding)) {
                 if (wide && model.token.isNotEmpty()) NavigationRail(
                     modifier = Modifier.fillMaxHeight().testTag("side-navigation"), containerColor = scheme.surface) {
-                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.SmartDisplay, Icons.Outlined.AutoAwesome, Icons.Outlined.Groups, Icons.Outlined.Person)
-                    Screen.entries.filter { it != Screen.Settings }.forEachIndexed { index, screen ->
-                        NavigationRailItem(selected = model.screen == screen, onClick = { model.navigate(screen) },
+                    val icons = listOf(Icons.Outlined.Checklist, Icons.Outlined.FolderOpen, Icons.Outlined.Insights, Icons.Outlined.AutoAwesome, Icons.Outlined.Groups)
+                    mainDestinations.forEachIndexed { index, screen ->
+                        NavigationRailItem(selected = model.screen.parentDestination() == screen, onClick = { model.navigate(screen) },
                             modifier = Modifier.semantics { contentDescription = screen.title },
                             icon = { Icon(icons[index], null) }, label = { Text(screen.title, style = MaterialTheme.typography.labelMedium) })
                     }
@@ -147,8 +147,16 @@ class MainActivity : ComponentActivity() {
                     Screen.Workout -> WorkoutScreen(model)
                     Screen.Programs -> ProgramsScreen(model)
                     Screen.Analytics -> AnalyticsScreen(model)
-                    Screen.Technique -> TechniqueScreen(model)
-                    Screen.Assistant -> AssistantScreen(model)
+                    Screen.Technique, Screen.Assistant -> Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            SegmentedOptions(destination.name, listOf(Screen.Assistant.name to "Чат", Screen.Technique.name to "Проверка техники")) {
+                                if (it != destination.name) model.navigate(Screen.valueOf(it))
+                            }
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            if (destination == Screen.Technique) TechniqueScreen(model) else AssistantScreen(model)
+                        }
+                    }
                     Screen.Social -> SocialScreen(model)
                     Screen.Settings -> SettingsScreen(model)
                 } } }

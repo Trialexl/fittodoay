@@ -55,7 +55,12 @@ class QaHarness(val compose: AndroidComposeTestRule<ActivityScenarioRule<MainAct
         check(model.preferences.text("design_version") == "v2") { "V1 navigation is outside the active QA scope" }
         repeat(3) {
             waitRequest()
-            compose.onNodeWithContentDescription(screen.title).assertIsEnabled().performClick()
+            compose.onNodeWithContentDescription(screen.parentDestination().title).assertIsEnabled().performClick()
+            if (screen == Screen.Technique) {
+                waitRequest()
+                compose.onNodeWithText("Проверка техники").performClick()
+                waitRequest()
+            }
             waitRequest()
             if (model.screen == screen) return
         }

@@ -42,9 +42,9 @@ class TimerStore(private val context: Context, token: String) {
         if (value.text("id") != id || value.optBoolean("notified") || value.optLong("end_at") > System.currentTimeMillis()) return@synchronized false
         check(prefs.edit().putString(kind, value.put("notified", true).toString()).commit()); true
     }
-    fun signalIfDue(kind: String) = synchronized(lock) {
+    fun signalIfDue(kind: String, dispatch: () -> Unit = { TimerReceiver.signal(context, kind) }) = synchronized(lock) {
         val state = read(kind) ?: return@synchronized
-        if (claimSignal(kind, state.text("id"))) TimerReceiver.signal(context, kind)
+        if (claimSignal(kind, state.text("id"))) dispatch()
     }
     companion object { private val lock = Any() }
 }

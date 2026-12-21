@@ -99,6 +99,8 @@ fun exerciseSeries(trends: JSONObject, name: String, folderId: Int? = null): Lis
             "avg_reps" to avgReps)
     }
 }
+internal val exerciseMetrics = listOf("load" to "Нагрузка", "avg_weight" to "Средний вес")
+
 @Composable fun ExerciseStatistics(source: JSONObject, model: AppModel) {
     val scope = source.optInt("stats_folder_id").takeIf { it > 0 }
     var sourceLabel by remember(source.text("name"), scope) { mutableStateOf("") }
@@ -119,7 +121,7 @@ fun exerciseSeries(trends: JSONObject, name: String, folderId: Int? = null): Lis
     }
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { Text(it); TextButton(onClick = { retry++ }) { Text("Повторить") } }
-    SegmentedOptions(metric, listOf("load" to "Нагрузка", "avg_weight" to "Средний вес", "avg_reps" to "Средние повторы")) { metric = it }
+    SegmentedOptions(metric, exerciseMetrics) { metric = it }
     if (!loading && error == null) {
         Chart(data, metric)
         if (data.isNotEmpty()) Text("Источник: $sourceLabel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

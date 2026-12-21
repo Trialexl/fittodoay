@@ -11,6 +11,17 @@ import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 
+// Mirror update_workout_status: synced log responses update logs, not the cached day status.
+internal fun widgetAvailable(plan: JSONObject, date: String, saving: Int): Boolean {
+    if (saving != 0 || plan.optInt("id") <= 0 || plan.text("date") != date) return false
+    val logged = plan.array("logs").filter { it.optInt("id") > 0 && !it.optBoolean("queued") }
+        .map { it.optInt("template_exercise") to it.optInt("set_index") }.toSet()
+    val expected = plan.array("folders").flatMap { it.array("templates") }.flatMap { it.array("exercises") }
+        .filter { it.optBoolean("is_active", true) }
+        .flatMap { exercise -> exercise.array("sets").map { exercise.optInt("template_exercise_id") to it.optInt("set_index") } }
+    return expected.isNotEmpty() && logged.containsAll(expected)
+}
+
 fun workoutWidgetPath(date: String): String = "/api/workouts/widget/?date=$date"
 fun widgetFileName(date: String): String = "workout-$date.png"
 

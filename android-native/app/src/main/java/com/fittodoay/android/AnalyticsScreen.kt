@@ -132,14 +132,14 @@ fun analyticsWeightRows(rows: List<JSONObject>, range: String, today: LocalDate 
     }
     val line = TrendLine(metric, label, data.associate { it.text("date") to it.optDouble(metric) })
     MetricPlot(listOf(line), "line", "chart-$metric", label, zero = metric == "load", onDateOpen = onDateOpen,
-        pointDetail = { date -> exercisePointDetail(data.firstOrNull { it.text("date") == date }) })
+        pointDetail = { date -> exercisePointDetail(data.firstOrNull { it.text("date") == date }, metric) })
 }
 
 /** Selected-point metadata shown below the chart and read by accessibility. */
-fun exercisePointDetail(row: JSONObject?): String {
+fun exercisePointDetail(row: JSONObject?, metric: String = "avg_weight"): String {
     if (row == null) return ""
     val parts = mutableListOf<String>()
     if (!row.isNull("avg_weight")) parts.add("средний вес ${plotPointNumber(row.optDouble("avg_weight"))} кг")
-    if (!row.isNull("avg_reps")) parts.add("средние повторы ${plotPointNumber(row.optDouble("avg_reps"))}")
+    if (metric == "avg_weight" && !row.isNull("avg_reps")) parts.add("средние повторы ${plotPointNumber(row.optDouble("avg_reps"))}")
     return parts.joinToString(", ")
 }

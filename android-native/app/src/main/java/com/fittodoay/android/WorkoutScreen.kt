@@ -108,7 +108,7 @@ import kotlin.math.roundToInt
         }
         }
         // Server-generated daily summary widget; offline states show unavailable, never a fake image.
-        if (planLoaded && total > 0 && logs.isNotEmpty()) item("widget-card", "widget") {
+        if (planLoaded && widgetAvailable(model.plan, model.date, model.workoutSaving)) item("widget-card", "widget") {
             WorkoutWidgetCard(model)
         }
     }
@@ -137,7 +137,7 @@ import kotlin.math.roundToInt
             }
         }
         model.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (model.widgetPreview != null) {
+        if (model.widgetDate == model.date && model.widgetPreview != null) {
             val preview = model.widgetPreview!!
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AsyncImage(preview, "Итоги тренировки за ${model.widgetDate}", Modifier.fillMaxWidth(),

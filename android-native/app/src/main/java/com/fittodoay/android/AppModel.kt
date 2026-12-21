@@ -18,6 +18,10 @@ enum class Screen(val title: String) {
     Technique("Техника"), Assistant("Помощник"), Social("Сообщество"), Settings("Настройки")
 }
 
+internal fun Screen.parentDestination() = if (this == Screen.Technique) Screen.Assistant else this
+internal fun Screen.backDestination() = if (this == Screen.Technique) Screen.Assistant else Screen.Workout
+internal val mainDestinations = Screen.entries.filter { it != Screen.Settings && it.parentDestination() == it }
+
 class AppModel @JvmOverloads constructor(application: Application, private val baseUrl: String = BuildConfig.SERVER_URL, private val networkOverride: (() -> Boolean)? = null, private val transportOverride: okhttp3.OkHttpClient? = null) : AndroidViewModel(application) {
     private val session = SessionStore(application)
     var token by mutableStateOf(session.read()); private set
@@ -148,7 +152,10 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var profile by mutableStateOf(JSONObject())
     var preferences by mutableStateOf(JSONObject())
     var plan by mutableStateOf(JSONObject())
-    var date by mutableStateOf(LocalDate.now().toString())
+    private var selectedDate by mutableStateOf(LocalDate.now().toString())
+    var date: String
+        get() = selectedDate
+        set(value) { if (selectedDate != value) closeWorkoutWidget(); selectedDate = value }
     var reviews by mutableStateOf<List<JSONObject>>(emptyList())
     var tracks by mutableStateOf<List<JSONObject>>(emptyList())
     var days by mutableStateOf<List<JSONObject>>(emptyList())
@@ -188,7 +195,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         workoutSaving++
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                withContext(NonCancellable + Dispatchers.IO) { timerLocks.getOrPut(localAccountKey(account)) { Mutex() }.withLock { action(TimerStore(getApplication(), account)) } }
+                writeTimer(timerLocks.getOrPut(localAccountKey(account)) { Mutex() }) {
+                    action(TimerStore(getApplication(), account))
+                }
                 if (token == account && generation == timerGeneration) applied()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { if (token == account) { timerChanging = false; error = "Не удалось сохранить таймер. Повторите действие." } }
@@ -250,7 +259,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
             while (true) { kotlinx.coroutines.delay(250); advanceWorkoutTimer() }
         }
     }
-    override fun onCleared() { refreshJob?.cancel(); repositoryJob?.cancel(); workoutSyncJob?.cancel(); draftJob?.cancel(); archiveJob?.cancel(); flushDrafts(); connectivity.unregisterNetworkCallback(networkCallback); audio.release(); super.onCleared() }
+    var techniqueSelection by mutableStateOf<UploadFile?>(null)
+    private fun discardSelection() { techniqueSelection?.file?.delete(); techniqueSelection = null }
+    override fun onCleared() { discardSelection(); refreshJob?.cancel(); repositoryJob?.cancel(); workoutSyncJob?.cancel(); draftJob?.cancel(); archiveJob?.cancel(); flushDrafts(); connectivity.unregisterNetworkCallback(networkCallback); audio.release(); super.onCleared() }
 
     fun run(area: String = screen.name, block: suspend () -> Unit) {
         if (operations.containsKey(area)) return
@@ -289,6 +300,8 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         load()
     }
     fun logout() {
+        discardSelection()
+        closeWorkoutWidget()
         operationJobs.values.toList().forEach { it.cancel() }; operationJobs.clear()
         operations.clear()
         refreshGeneration++; refreshJob?.cancel(); refreshing = false
@@ -645,11 +658,15 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var widgetLoading by mutableStateOf(false); private set
     var widgetDate by mutableStateOf(""); private set
     fun openWorkoutWidget(date: String) = run("widget") {
-        widgetDate = date; widgetLoading = true
+        if (!widgetAvailable(plan, date, workoutSaving) || this.date != date) return@run
+        val requestedPlan = plan
+        widgetPreview = null; widgetDate = date; widgetLoading = true
         try {
             require(isOnline()) { "Виджет итогов генерируется на сервере — подключитесь к интернету." }
             val bytes = api.binary(workoutWidgetPath(date))
-            widgetPreview = WorkoutWidgetStore(getApplication()).preview(date, bytes)
+            if (requestedPlan === plan && this.date == date && widgetAvailable(plan, date, workoutSaving)) {
+                widgetPreview = WorkoutWidgetStore(getApplication()).preview(date, bytes)
+            }
         } finally { widgetLoading = false }
     }
     fun closeWorkoutWidget() { widgetPreview = null }
@@ -670,6 +687,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     private fun localWorkoutWrite(key: String, saved: (() -> Unit)? = null, write: suspend (WorkoutRepository) -> WorkoutSnapshot) {
         if (token.isEmpty() || !savingKeys.add(key)) return
         val account = token; val repo = repository()
+        closeWorkoutWidget()
         workoutSaving++; error = null
         viewModelScope.launch {
             try {

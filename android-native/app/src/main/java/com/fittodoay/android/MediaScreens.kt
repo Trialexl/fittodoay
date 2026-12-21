@@ -149,10 +149,8 @@ suspend fun prepareUpload(context: Context, uri: Uri, maxMb: Int): Pair<String, 
 @Composable private fun TechniqueUpload(model: AppModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf<UploadFile?>(null) }
+    var selected by model::techniqueSelection
     var preparing by remember { mutableStateOf(false) }
-    val current by rememberUpdatedState(selected)
-    DisposableEffect(Unit) { onDispose { current?.file?.delete() } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             preparing = true
@@ -207,6 +205,16 @@ suspend fun prepareUpload(context: Context, uri: Uri, maxMb: Int): Pair<String, 
     }
 }
 
+internal suspend fun submitFeedback(text: String, send: suspend (String) -> Unit): Pair<String, String?> = try {
+    send(text)
+    "" to null
+} catch (e: ApiException) {
+    if (e.status == 401) throw e
+    text to (e.message ?: "Не удалось отправить сообщение")
+} catch (e: java.io.IOException) {
+    text to "Не удалось отправить. Проверьте соединение и повторите."
+}
+
 @Composable fun SettingsScreen(model: AppModel) {
     var goal by remember(model.profile) { mutableStateOf(model.profile.text("goal", "strength")) }
     var gender by remember(model.profile) { mutableStateOf(model.profile.text("gender", "male")) }
@@ -217,7 +225,8 @@ suspend fun prepareUpload(context: Context, uri: Uri, maxMb: Int): Pair<String, 
     var equipment by remember(model.profile) { mutableStateOf(model.profile.text("equipment")) }
     var health by remember(model.profile) { mutableStateOf(model.profile.text("health_limitations")) }
     var schedule by remember(model.profile) { mutableStateOf(model.profile.text("preferred_schedule_notes")) }
-    var feedback by remember { mutableStateOf("") }
+    var feedback by rememberSaveable { mutableStateOf("") }
+    var feedbackError by remember { mutableStateOf<String?>(null) }
     var playlist by remember { mutableStateOf(false) }
     Page {
         ScreenHeading("", "Настройки")
@@ -238,8 +247,14 @@ suspend fun prepareUpload(context: Context, uri: Uri, maxMb: Int): Pair<String, 
         SettingsSection("Таймеры", "Сигналы и разрешения Android") { TimerPermissionsPanel() }
         SettingsSection("Подключения", "Доступ через MCP") { McpPanel() }
         SettingsSection("Обратная связь", "Отправить сообщение о приложении") {
-            OutlinedTextField(feedback, { feedback = it }, Modifier.fillMaxWidth(), label = { Text("Сообщение") }, minLines = 3)
-            Action("Отправить", !model.busy && feedback.isNotBlank()) { model.run { model.api.call("/api/feedback/", "POST", obj("message" to feedback)); feedback = ""; model.notice = "Сообщение отправлено" } }
+            OutlinedTextField(feedback, { feedback = it; feedbackError = null }, Modifier.fillMaxWidth(), enabled = !model.busy,
+                label = { Text("Сообщение") }, minLines = 3, isError = feedbackError != null)
+            feedbackError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Action("Отправить", !model.busy && feedback.isNotBlank()) { model.run {
+                val result = submitFeedback(feedback) { model.api.call("/api/feedback/", "POST", obj("message" to it)) }
+                feedback = result.first
+                feedbackError = result.second
+            } }
         }
         Text("fitTODOay ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = model::logout, Modifier.fillMaxWidth(), enabled = !model.busy) { Text("Выйти") }
