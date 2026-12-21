@@ -3,6 +3,8 @@ package com.fittodoay.android
 import org.json.JSONObject
 import org.json.JSONArray
 
+internal val JSONObject.finishedEarly get() = text("status") == "completed_early"
+
 fun normalizePlan(response: JSONObject): JSONObject = JSONObject(response.toString()).apply {
     val snapshot = response.optJSONObject("plan_snapshot") ?: JSONObject()
     put("folders", snapshot.optJSONArray("folders") ?: response.optJSONArray("folders") ?: JSONArray())

@@ -71,6 +71,25 @@ class WorkoutFlowTest {
         compose.runOnIdle { qa.model.cancelWorkoutTimer(); qa.model.pauseLocalSync(); SessionStore(context).write(enrolled) }
         recreate()
     }
+    @Test fun earlyFinishShowsConfirmationAndLocksBothKindsOfSet() {
+        fun display(status: String) = compose.runOnIdle {
+            qa.model.plan = JSONObject(qa.model.plan.toString()).put("status", status).put("logs", JSONArray().put(
+                obj("template_exercise" to 91001, "set_index" to 1, "id" to 7, "actual_reps" to 10)))
+        }
+        display("pending")
+        qa.visible(hasText("Завершить тренировку досрочно"), "finish early").performClick()
+        compose.onNodeWithText("Подходы: 1/24", substring = true).assertExists()
+        compose.onNodeWithText("Боль или дискомфорт").performClick()
+        compose.onNodeWithText("Отмена").performClick()
+        display("completed_early")
+        qa.visible(hasText("Возобновить тренировку"), "resume").assertExists()
+        qa.visible(hasTestTag("workout-widget-card"), "widget").assertExists()
+        qa.visible(hasTestTag("set-row-91001-2"), "skipped").assert(hasAnyDescendant(hasText("Пропущено")))
+        compose.onNodeWithContentDescription("Изменить подход 1").assertDoesNotExist()
+        compose.onAllNodesWithText("+ Отметить").assertCountEquals(0)
+        assertEquals(1, qa.model.plan.array("logs").size)
+    }
+
     @Test fun nestedChecklistChoicesSurviveParentCollapseAndRecreation() {
         val folder = qa.model.plan.array("folders").first()
         val day = folder.array("templates").first()

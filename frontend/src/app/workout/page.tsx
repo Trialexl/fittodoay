@@ -1,7 +1,7 @@
 "use client";
 
 import useSWR from "swr";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Checklist, type WorkoutPlan } from "@/components/workout/Checklist";
 import { WorkoutCalendar } from "@/components/workout/WorkoutCalendar";
@@ -16,6 +16,7 @@ const formatISODate = (value: Date) => {
 };
 
 const normalizeIsoDate = (value: string) => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     return value;
@@ -38,7 +39,23 @@ const humanizePlanError = (error: unknown) => {
   return "Не удалось загрузить чеклист тренировки.";
 };
 
+type PlanResponse = Pick<WorkoutPlan, "id" | "date" | "status" | "finish_reason" | "weigh_in"> & {
+  plan_snapshot: Pick<WorkoutPlan, "folders" | "date">;
+  set_logs?: WorkoutPlan["logs"];
+};
+
+function fromResponse(data: PlanResponse, query: string): WorkoutPlan {
+  const date = normalizeIsoDate(data.date ?? data.plan_snapshot.date ?? query);
+  return {
+    id: data.id, date, status: data.status, finish_reason: data.finish_reason,
+    folders: data.plan_snapshot.folders,
+    logs: data.set_logs ?? [],
+    weigh_in: data.weigh_in ?? { date, weight_kg: null, note: "" },
+  };
+}
+
 const WorkoutPageContent = () => {
+  const requestId = useRef(0);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { token, user, loading } = useAuth();
@@ -50,7 +67,7 @@ const WorkoutPageContent = () => {
     if (!paramDate) return todayIso;
     const parsed = new Date(paramDate);
     if (Number.isNaN(parsed.getTime())) return todayIso;
-    return formatISODate(parsed);
+    return normalizeIsoDate(paramDate);
   }, [searchParams, todayIso]);
   const [selectedDate, setSelectedDate] = useState(initialQueryDate);
   const [calendarCursor, setCalendarCursor] = useState(initialQueryDate);
@@ -70,12 +87,12 @@ const WorkoutPageContent = () => {
     return formatISODate(gridStart);
   }, [cursorDateObj]);
   const calendarRangeEndIso = useMemo(() => {
-    const start = new Date(calendarRangeStartIso);
+    const start = new Date(`${calendarRangeStartIso}T00:00:00`);
     start.setDate(start.getDate() + 41);
     return formatISODate(start);
   }, [calendarRangeStartIso]);
 
-  const { data: dailyLoads } = useSWR(
+  const { data: dailyLoads, mutate: refreshLoads } = useSWR(
     token ? ["daily-loads", calendarRangeStartIso, calendarRangeEndIso, token] : null,
     ([, start, end, auth]) =>
       apiFetch<{ items: { date: string; load: number }[] }>(
@@ -91,25 +108,15 @@ const WorkoutPageContent = () => {
       setPlanError(null);
       const query = targetDate ?? todayIso;
       const params = query ? `?date=${query}` : "";
+      const id = ++requestId.current;
       try {
-        const data = await apiFetch<{
-          id: number;
-          date: string;
-          plan_snapshot: { folders: WorkoutPlan["folders"]; date: string };
-          set_logs?: WorkoutPlan["logs"];
-          weigh_in?: WorkoutPlan["weigh_in"];
-        }>(`/api/workouts/plan/${params}`, { token });
-        const resolvedDate = data.date ?? data.plan_snapshot.date ?? query;
-        const normalizedDate = normalizeIsoDate(resolvedDate);
-        setPlan({
-          id: data.id,
-          date: normalizedDate,
-          folders: data.plan_snapshot.folders,
-          logs: data.set_logs ?? [],
-          weigh_in: data.weigh_in ?? { date: normalizedDate, weight_kg: null, note: "" },
-        });
-        setSelectedDate(normalizedDate);
+        const data = await apiFetch<PlanResponse>(`/api/workouts/plan/${params}`, { token });
+        if (id !== requestId.current) return;
+        const next = fromResponse(data, query);
+        setPlan(next);
+        setSelectedDate(next.date);
       } catch (error) {
+        if (id !== requestId.current) return;
         setPlan(null);
         setPlanError(humanizePlanError(error));
       }
@@ -210,7 +217,18 @@ const WorkoutPageContent = () => {
   return (
     <div className="space-y-6 overflow-x-hidden">
       <Checklist
-        plan={plan}
+        key={currentDate}
+        plan={plan?.date === currentDate ? plan : null}
+        onChangeStatus={async (action, reason) => {
+          if (!token || !plan || plan.date !== currentDate) return;
+          const id = ++requestId.current;
+          const data = await apiFetch<PlanResponse>(`/api/workouts/${action}/`, {
+            method: "POST", token, body: JSON.stringify({ date: currentDate, reason }),
+          });
+          if (id !== requestId.current) return;
+          setPlan(fromResponse(data, currentDate));
+          void refreshLoads();
+        }}
         refresh={() => void fetchPlan(normalizedSelectedDate)}
         todayMuscles={todayMuscles}
         headerDate={currentDate}

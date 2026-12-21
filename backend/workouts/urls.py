@@ -5,6 +5,7 @@ from workouts.views import (
     ApplyWorkoutRecommendationsView,
     WorkoutMusicTrackDetailView,
     WorkoutPlanView,
+    WorkoutCompletionView,
     WorkoutRecommendationsView,
     WorkoutWidgetView,
     WorkoutMusicTrackFileView,
@@ -18,6 +19,8 @@ router = DefaultRouter()
 router.register(r"logs", WorkoutSetLogViewSet, basename="workout-log")
 
 urlpatterns = [
+    path("finish-early/", WorkoutCompletionView.as_view(), name="workout-finish-early"),
+    path("resume/", WorkoutCompletionView.as_view(resume=True), name="workout-resume"),
     path("plan/", WorkoutPlanView.as_view(), name="workout-plan"),
     path("widget/", WorkoutWidgetView.as_view(), name="workout-widget"),
     path("weigh-in/", WorkoutWeighInView.as_view(), name="workout-weigh-in"),

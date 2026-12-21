@@ -144,7 +144,18 @@ type TemplatePayload = {
   exercises: ExercisePayload[];
 };
 
+const finishReasons = {
+  time: "Не хватило времени",
+  fatigue: "Усталость",
+  pain: "Боль или дискомфорт",
+  equipment: "Занят тренажёр",
+  other: "Другое",
+};
+export type FinishReason = keyof typeof finishReasons | "";
+
 export type WorkoutPlan = {
+  status?: string;
+  finish_reason?: FinishReason;
   id: number;
   date: string;
   folders: { id: number; name: string; templates: TemplatePayload[] }[];
@@ -942,6 +953,7 @@ const humanizeChatError = (raw: string) => {
 
 export const Checklist = ({
   plan,
+  onChangeStatus,
   refresh,
   todayMuscles = [],
   headerDate,
@@ -949,6 +961,7 @@ export const Checklist = ({
   onOpenCalendar,
 }: {
   plan: WorkoutPlan | null;
+  onChangeStatus?: (action: "finish-early" | "resume", reason?: FinishReason) => Promise<void>;
   refresh: () => void;
   todayMuscles?: Array<[string, number]>;
   headerDate: string;
@@ -1156,6 +1169,11 @@ export const Checklist = ({
   const [chatLoading, setChatLoading] = useState(false);
   const [chatApplying, setChatApplying] = useState(false);
   const [chatCancelling, setChatCancelling] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [reason, setReason] = useState<FinishReason>("");
+  const [changingStatus, setChangingStatus] = useState(false);
+  const [statusError, setStatusError] = useState("");
+  const finishedEarly = plan?.status === "completed_early";
   const [workoutWidgetUrl, setWorkoutWidgetUrl] = useState<string | null>(null);
   const [workoutWidgetLoading, setWorkoutWidgetLoading] = useState(false);
   const [workoutWidgetError, setWorkoutWidgetError] = useState<string | null>(null);
@@ -2406,12 +2424,15 @@ export const Checklist = ({
     syncing: isOfflineSyncing,
     syncError: offlineSyncError,
     processQueue,
-  } = useOfflineWorkoutQueue(plan?.id ?? null, auth.token ?? null, refresh);
+  } = useOfflineWorkoutQueue(plan?.id ?? null, plan && !finishedEarly ? auth.token : null, refresh);
 
   const hasTemplates =
     plan?.folders.some((folder) => folder.templates.length > 0) ?? false;
 
-  const combinedLogs = useMemo(() => [...(plan?.logs ?? []), ...pendingLogs], [plan?.logs, pendingLogs]);
+  const combinedLogs = useMemo(
+    () => [...(plan?.logs ?? []), ...(finishedEarly ? [] : pendingLogs)],
+    [plan?.logs, pendingLogs, finishedEarly],
+  );
 
   const logsBySet = useMemo(() => {
     const map = new Map<string, WorkoutLog>();
@@ -2779,7 +2800,7 @@ export const Checklist = ({
   };
 
   const submitRestSet = async () => {
-    if (!restOverlay || !plan) return;
+    if (!restOverlay || !plan || finishedEarly) return;
     const normalizedPayload = restOverlay.hasTime
       ? {
           actual_time: parseNumberInput(restForm.time),
@@ -2816,6 +2837,7 @@ export const Checklist = ({
   useEffect(() => {
     if (!plan || timersRestored || typeof window === "undefined") return;
     setTimersRestored(true);
+    if (finishedEarly) return;
 
     const restoreRestOverlay = () => {
       const raw = window.localStorage.getItem(REST_OVERLAY_STORAGE_KEY);
@@ -3581,6 +3603,24 @@ export const Checklist = ({
   const sessionTotal = sessionExercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
   const sessionCompleted = sessionExercises.reduce((sum, exercise) => sum + exercise.sets.filter((set) => getLogForSet(exercise.template_exercise_id, set.set_index)).length, 0);
   const sessionIsComplete = sessionTotal > 0 && sessionCompleted === sessionTotal;
+  const partial = sessionCompleted > 0 && sessionCompleted < sessionTotal;
+  const blocked = Boolean(restOverlay || executionOverlay || editState || isRestActive || isExecActive ||
+    (!finishedEarly && pendingCount) || isOfflineSyncing || changingStatus || workoutWidgetLoading || plan?.date !== headerDate);
+  const changeStatus = async () => {
+    if (!onChangeStatus || blocked || (!partial && !finishedEarly)) return;
+    setChangingStatus(true);
+    setStatusError("");
+    try {
+      if (finishedEarly) await onChangeStatus("resume");
+      else await onChangeStatus("finish-early", reason);
+      setWorkoutWidgetError(null);
+      setConfirmFinish(false);
+    } catch (error) {
+      setStatusError(error instanceof Error ? error.message : "Не удалось изменить статус тренировки");
+    } finally {
+      setChangingStatus(false);
+    }
+  };
   const weighInControl = (
           <section className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900/70">
             <div className="flex items-center justify-between gap-2">
@@ -3641,7 +3681,7 @@ export const Checklist = ({
 
   return (
     <>
-      {(pendingCount > 0 || offlineSyncError) && (
+      {!finishedEarly && (pendingCount > 0 || offlineSyncError) && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
           {pendingCount > 0 && (
             <p>
@@ -3655,7 +3695,7 @@ export const Checklist = ({
           )}
         </div>
       )}
-      {modern ? <WorkoutOverview date={headerDate} completed={sessionCompleted} total={sessionTotal} exercises={sessionExercises.length} load={dailyLoad} muscleGroups={muscleGroups} muscleSummaryView={muscleSummaryView} onCalendar={onOpenCalendar} weighIn={weighInControl} /> : (
+      {modern ? <WorkoutOverview finishedEarly={finishedEarly} date={headerDate} completed={sessionCompleted} total={sessionTotal} exercises={sessionExercises.length} load={dailyLoad} muscleGroups={muscleGroups} muscleSummaryView={muscleSummaryView} onCalendar={onOpenCalendar} weighIn={weighInControl} /> : (
       <section className="workout-overview space-y-2">
         <p className="text-sm uppercase tracking-widest text-primary">Дневной чеклист</p>
         <div className="flex items-stretch gap-3">
@@ -3674,22 +3714,32 @@ export const Checklist = ({
         </div>
       </section>
       )}
-      {sessionIsComplete && (
+      {(sessionIsComplete || finishedEarly) && (
         <section className="rounded-2xl border border-emerald-300/70 bg-emerald-50/70 p-3 shadow-sm dark:border-emerald-500/40 dark:bg-emerald-500/10">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Тренировка завершена</p>
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {finishedEarly ? `Тренировка завершена досрочно · ${sessionTotal ? Math.round(sessionCompleted * 100 / sessionTotal) : 0}%` : "Тренировка завершена"}
+              </p>
+              {finishedEarly && plan?.finish_reason && <p className="text-sm">{finishReasons[plan.finish_reason]}</p>}
               <p className="text-xs text-slate-600 dark:text-slate-300">Итоги, сравнение и рекомендации в одном изображении.</p>
             </div>
             <Button
               type="button"
               onClick={() => void openWorkoutWidget()}
-              disabled={workoutWidgetLoading}
+              disabled={workoutWidgetLoading || changingStatus}
               aria-label="Открыть виджет тренировки"
             >
               {workoutWidgetLoading ? "Загрузка…" : "Открыть виджет"}
             </Button>
           </div>
+          {finishedEarly && onChangeStatus && (
+            <Button type="button" className="mt-3 w-full" variant="secondary" disabled={blocked}
+              loading={changingStatus} onClick={() => void changeStatus()}>
+              Возобновить тренировку
+            </Button>
+          )}
+          {finishedEarly && statusError && <p role="alert" className="mt-2 text-sm text-red-500">{statusError}</p>}
           {workoutWidgetError && <p className="mt-2 text-xs text-red-600 dark:text-red-300">{workoutWidgetError}</p>}
         </section>
       )}
@@ -3767,7 +3817,7 @@ export const Checklist = ({
                     type="button"
                     variant="secondary"
                     className="completed-action-btn rounded-xl px-2.5 py-1.5 text-[10px] font-semibold tracking-wide sm:rounded-full sm:px-3 sm:py-1 sm:text-xs sm:uppercase"
-                    onClick={() => openProgressChat(folder.id, folder.name, folderComplete)}
+                    onClick={() => openProgressChat(folder.id, folder.name, folderComplete || finishedEarly)}
                     disabled={chatLoading && chatState.folderId === folder.id}
                   >
                     <span className="inline-flex items-center gap-1">
@@ -4010,12 +4060,12 @@ export const Checklist = ({
                                 const isOfflineLog = Boolean(log?.offlineId);
                                 const isTimedExercise = Boolean(exercise.defaults.has_time);
                                 const actionDisabled =
-                                  !exerciseActive || Boolean(restOverlay) || Boolean(executionOverlay);
+                                  finishedEarly || changingStatus || !exerciseActive || Boolean(restOverlay) || Boolean(executionOverlay);
                                 const setNumber =
                                   set.set_index && set.set_index > 0
                                     ? set.set_index
                                     : setPosition + 1;
-                                if (modern) return <ModernSetRow key={`${exercise.template_exercise_id}-${set.set_index}`} number={setNumber} plan={formatPlanSet(exercise, set)} actual={log ? formatLogValues(exercise, log) : undefined} complete={isComplete} offline={isOfflineLog} active={isActiveSet} timed={isTimedExercise} disabled={actionDisabled}
+                                if (modern) return <ModernSetRow key={`${exercise.template_exercise_id}-${set.set_index}`} number={setNumber} plan={formatPlanSet(exercise, set)} actual={log ? formatLogValues(exercise, log) : undefined} complete={isComplete} offline={isOfflineLog} active={isActiveSet} timed={isTimedExercise} disabled={actionDisabled} readOnly={finishedEarly}
                                   onEdit={() => { if (log) openEditModal(exercise, log); }}
                                   onAction={() => { if (isTimedExercise) startTimedExecution(exercise, set, template, folder.id); else openRestOverlay(exercise, set, undefined, template, folder.id); }} />;
                                 return (
@@ -4035,7 +4085,9 @@ export const Checklist = ({
                                             Сет {setNumber}
                                           </p>
                                         <div className="flex flex-wrap items-center gap-2">
-                                          {isComplete && log ? (
+                                          {finishedEarly ? (
+                                            !log && exerciseActive && <span className="text-sm text-slate-500">Пропущен</span>
+                                          ) : isComplete && log ? (
                                             isOfflineLog ? (
                                               <span className="rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-700">
                                                 В очереди
@@ -4044,6 +4096,7 @@ export const Checklist = ({
                                               <button
                                                 type="button"
                                                 title="Редактировать"
+                                                disabled={actionDisabled}
                                                 aria-label="Редактировать"
                                                 className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                                                 onClick={() => openEditModal(exercise, log)}
@@ -4281,8 +4334,38 @@ export const Checklist = ({
             </section>
           );
         }))}
+        {partial && !finishedEarly && onChangeStatus && (
+          <Button type="button" className="w-full" variant="secondary" disabled={blocked}
+            onClick={() => { setReason(""); setStatusError(""); setConfirmFinish(true); }}>
+            Завершить тренировку досрочно
+          </Button>
+        )}
       </div>
-
+      <Modal
+        open={confirmFinish && partial && !finishedEarly}
+        onClose={() => { if (!changingStatus) setConfirmFinish(false); }}
+        title="Завершить тренировку досрочно?"
+        mobileSheet
+        footer={<div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={changingStatus} onClick={() => setConfirmFinish(false)}>Отмена</Button>
+          <Button type="button" disabled={blocked} onClick={() => void changeStatus()}>Завершить</Button>
+        </div>}
+      >
+        <div className="space-y-3 text-sm">
+          <p>Упражнения: {sessionExercises.filter(isExerciseComplete).length}/{sessionExercises.length} · Подходы: {sessionCompleted}/{sessionTotal}</p>
+          <p>Будет пропущено подходов: {sessionTotal - sessionCompleted}. Выполненные подходы сохранятся.</p>
+          <p>Причина (необязательно)</p>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(finishReasons) as Array<keyof typeof finishReasons>).map((key) => (
+              <Button key={key} type="button" variant={reason === key ? "primary" : "secondary"}
+                disabled={changingStatus} aria-pressed={reason === key} onClick={() => setReason(reason === key ? "" : key)}>
+                {finishReasons[key]}
+              </Button>
+            ))}
+          </div>
+          {statusError && <p role="alert" className="text-red-500">{statusError}</p>}
+        </div>
+      </Modal>
       <Modal
         open={Boolean(workoutWidgetUrl)}
         onClose={() => {

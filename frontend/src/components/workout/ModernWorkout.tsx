@@ -72,6 +72,7 @@ export function MuscleProgressWidget({ groups }: { groups: MuscleSummary[] }) {
 
 export function WorkoutOverview({
   date,
+  finishedEarly,
   completed,
   total,
   exercises,
@@ -82,6 +83,7 @@ export function WorkoutOverview({
   weighIn,
 }: {
   date: string;
+  finishedEarly?: boolean;
   completed: number;
   total: number;
   exercises: number;
@@ -137,13 +139,13 @@ export function WorkoutOverview({
         <section className="session-focus" aria-label="Прогресс тренировки">
           <div className="session-focus-copy">
             <span className="session-kicker">
-              {total > 0 && completed === total ? 'ВСЁ ВЫПОЛНЕНО' : 'СЕГОДНЯ В ФОКУСЕ'}
+              {finishedEarly ? 'ЗАВЕРШЕНО ДОСРОЧНО' : total > 0 && completed === total ? 'ВСЁ ВЫПОЛНЕНО' : 'СЕГОДНЯ В ФОКУСЕ'}
             </span>
             <h2>
               {muscleGroups.length
                 ? muscleGroups.slice(0, 2).map((group) => group.name).join(' + ')
                 : total
-                  ? 'Твой следующий подход'
+                  ? finishedEarly ? 'Итоги тренировки' : 'Твой следующий подход'
                   : 'Время восстановиться'}
             </h2>
             <div className="session-metrics">
@@ -297,6 +299,7 @@ export function ModernSetRow({
   offline,
   active,
   timed,
+  readOnly,
   disabled,
   onAction,
   onEdit,
@@ -308,6 +311,7 @@ export function ModernSetRow({
   offline: boolean;
   active: boolean;
   timed: boolean;
+  readOnly?: boolean;
   disabled: boolean;
   onAction: () => void;
   onEdit: () => void;
@@ -323,7 +327,9 @@ export function ModernSetRow({
         {complete && <small>План: {plan}</small>}
         {offline && <small className="session-set-pending">Ожидает синхронизации</small>}
       </div>
-      {complete ? (
+      {readOnly ? (
+        !complete && <span className="text-sm text-slate-500 dark:text-slate-400">Пропущен</span>
+      ) : complete ? (
         <button
           type="button"
           className="session-set-edit"

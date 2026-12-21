@@ -197,6 +197,20 @@ class WorkoutDay(TimestampedModel):
     class Status(models.TextChoices):
         PENDING = "pending", "В процессе"
         COMPLETED = "completed", "Завершено"
+        COMPLETED_EARLY = "completed_early", "Завершено досрочно"
+
+    FINISHED_STATUSES = (Status.COMPLETED, Status.COMPLETED_EARLY)
+
+    class FinishReason(models.TextChoices):
+        TIME = "time", "Время"
+        FATIGUE = "fatigue", "Усталость"
+        PAIN = "pain", "Боль"
+        EQUIPMENT = "equipment", "Оборудование"
+        OTHER = "other", "Другое"
+
+    finish_reason = models.CharField(
+        max_length=16, choices=FinishReason.choices, blank=True, default=""
+    )
 
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="workout_days"

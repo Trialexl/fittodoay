@@ -9,6 +9,8 @@ import tempfile
 from typing import Iterator, Tuple
 
 from django.conf import settings
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import FileResponse, Http404, HttpResponse, StreamingHttpResponse
 from django.utils import timezone
@@ -35,6 +37,7 @@ from workouts.serializers import (
     WorkoutWeighInSerializer,
     WorkoutWeighInUpsertSerializer,
     WorkoutDaySerializer,
+    FinishEarlySerializer,
     WorkoutMusicTrackUploadSerializer,
     WorkoutPlanRequestSerializer,
     WorkoutSetLogSerializer,
@@ -43,7 +46,11 @@ from workouts.recommendations import (
     apply_recommendations,
     generate_recommendations_for_day,
 )
-from workouts.services import generate_daily_plan, update_workout_status
+from workouts.services import (
+    active_set_progress,
+    generate_daily_plan,
+    update_workout_status,
+)
 from workouts.technique import TechniqueReviewAnalysisService
 from workouts.widget import render_workout_widget
 from accounts.pagination import PrivateArchivePagination
@@ -437,16 +444,50 @@ class WorkoutPlanView(APIView):
         serializer.is_valid(raise_exception=True)
         target_date = serializer.get_date()
         day = generate_daily_plan(request.user, target_date=target_date)
-        payload = WorkoutDaySerializer(day).data
-        weigh_in = WorkoutWeighIn.objects.filter(
-            user=request.user, date=target_date
-        ).first()
-        payload["weigh_in"] = (
-            WorkoutWeighInSerializer(weigh_in).data
-            if weigh_in
-            else {"date": target_date.isoformat(), "weight_kg": None, "note": ""}
+        return _plan_response(day)
+
+
+def _plan_response(day):
+    target_date = day.date
+    payload = WorkoutDaySerializer(day).data
+    weigh_in = WorkoutWeighIn.objects.filter(user=day.user, date=target_date).first()
+    payload["weigh_in"] = (
+        WorkoutWeighInSerializer(weigh_in).data
+        if weigh_in
+        else {"date": target_date.isoformat(), "weight_kg": None, "note": ""}
+    )
+    return Response(payload)
+
+
+class WorkoutCompletionView(APIView):
+    resume = False
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = FinishEarlySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        day = get_object_or_404(
+            WorkoutDay.objects.select_for_update(), user=request.user, date=data["date"]
         )
-        return Response(payload)
+        expected, recorded = active_set_progress(day)
+        if (
+            not recorded
+            or recorded == expected
+            or day.status == WorkoutDay.Status.COMPLETED
+        ):
+            raise ValidationError("Требуется частично выполненная тренировка")
+        target = (
+            WorkoutDay.Status.PENDING
+            if self.resume
+            else WorkoutDay.Status.COMPLETED_EARLY
+        )
+        if day.status != target:
+            day.status = target
+            day.finish_reason = "" if self.resume else data["reason"]
+            day.save(update_fields=["status", "finish_reason", "updated_at"])
+        return _plan_response(day)
 
 
 class WorkoutWidgetView(APIView):
@@ -460,7 +501,7 @@ class WorkoutWidgetView(APIView):
             day = WorkoutDay.objects.prefetch_related("set_logs").get(
                 user=request.user,
                 date=target_date,
-                status=WorkoutDay.Status.COMPLETED,
+                status__in=WorkoutDay.FINISHED_STATUSES,
             )
         except WorkoutDay.DoesNotExist as exc:
             raise Http404("Completed workout not found") from exc
@@ -512,12 +553,36 @@ class WorkoutSetLogViewSet(viewsets.ModelViewSet):
             workout_day__user=self.request.user
         ).order_by("-created_at")
 
-    def perform_create(self, serializer):
-        log = serializer.save()
-        update_workout_status(log.workout_day)
+    def _lock_open_days(self, *ids):
+        days = (
+            WorkoutDay.objects.select_for_update()
+            .filter(pk__in=ids, user=self.request.user)
+            .order_by("pk")
+        )
+        locked = {day.pk: day for day in days}
+        if any(
+            day.status == WorkoutDay.Status.COMPLETED_EARLY for day in locked.values()
+        ):
+            raise ValidationError("Сначала возобновите тренировку")
+        return locked
 
+    @transaction.atomic
+    def perform_create(self, serializer):
+        pk = serializer.validated_data["workout_day"].pk
+        day = self._lock_open_days(pk)[pk]
+        serializer.save(workout_day=day)
+        update_workout_status(day)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        original = serializer.instance.workout_day_id
+        target = serializer.validated_data.get("workout_day")
+        self._lock_open_days(original, target.pk if target else original)
+        serializer.save()
+
+    @transaction.atomic
     def perform_destroy(self, instance):
-        day = instance.workout_day
+        day = self._lock_open_days(instance.workout_day_id)[instance.workout_day_id]
         super().perform_destroy(instance)
         update_workout_status(day)
 

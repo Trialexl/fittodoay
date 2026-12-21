@@ -14,6 +14,37 @@ import org.junit.Before
 import org.junit.Test
 
 class ApiTest {
+    @Test fun earlyFinishAndResumeUseFullPlanWithoutAddingLogs() = runBlocking {
+        val date = "2026-12-20"
+        fun respond(status: String, reason: String, day: String = date) {
+            server.enqueue(MockResponse().setBody("""{"date":"$day","id":9,"status":"$status","finish_reason":"$reason",
+                "plan_snapshot":{"folders":[]},"set_logs":[{"id":7}]}"""))
+        }
+        respond("completed_early", "pain")
+        val finished = api.changeWorkoutStatus(date, 9, resume = false, reason = "pain")
+        server.takeRequest().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/workouts/finish-early/", it.path)
+            val body = JSONObject(it.body.readUtf8())
+            assertEquals(date, body.getString("date"))
+            assertEquals("pain", body.getString("reason"))
+        }
+        assertTrue(finished.finishedEarly)
+        assertEquals("pain", finished.text("finish_reason"))
+        assertEquals(7, finished.array("logs").single().getInt("id"))
+        respond("pending", "")
+        assertFalse(api.changeWorkoutStatus(date, 9, resume = true).finishedEarly)
+        server.takeRequest().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/workouts/resume/", it.path)
+            assertEquals(obj("date" to date).toString(), it.body.readUtf8())
+        }
+        respond("completed_early", "", "2026-12-19")
+        assertTrue(runCatching { api.changeWorkoutStatus(date, 9, false) }.isFailure)
+        respond("pending", "")
+        assertTrue(runCatching { api.changeWorkoutStatus(date, 9, false) }.isFailure)
+    }
+
     @Test fun cancelledNavigationDoesNotWaitForDelayedHttpHeaders() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
         val request = launch { api.call("/api/programs/folders/") }

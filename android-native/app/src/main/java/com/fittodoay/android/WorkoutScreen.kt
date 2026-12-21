@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
     var info by remember { mutableStateOf<JSONObject?>(null) }
     var chat by remember { mutableStateOf(false) }
     var calendar by remember { mutableStateOf(false) }
-    var deletePath by remember { mutableStateOf<String?>(null) }
+    var deletePath by remember(model.date, model.setsEditable) { mutableStateOf<String?>(null) }
     var editData by remember { mutableStateOf<JSONObject?>(null) }
     var editKind by remember { mutableStateOf("") }
     var editTemplate by remember { mutableIntStateOf(0) }
@@ -86,6 +86,7 @@ import kotlin.math.roundToInt
                 editKind = kind; editTemplate = template; editData = data
             } }, folderId = folder.optInt("id"))
         }
+        if (planLoaded) item("workout-status:${model.date}", "status") { WorkoutStatusAction(model) }
         if (model.recommendations.isNotEmpty()) item("recommendations", "recommendations") { Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             OutlinedButton(onClick = model::recommendations, Modifier.fillMaxWidth(), enabled = !model.busy) { Text("Рекомендации по прогрессии") }
             model.recommendations.forEach { folder ->
@@ -108,7 +109,7 @@ import kotlin.math.roundToInt
         }
         }
         // Server-generated daily summary widget; offline states show unavailable, never a fake image.
-        if (planLoaded && widgetAvailable(model.plan, model.date, model.workoutSaving)) item("widget-card", "widget") {
+        if (planLoaded && !model.changingWorkoutStatus && widgetAvailable(model.plan, model.date, model.workoutSaving)) item("widget-card", "widget") {
             WorkoutWidgetCard(model)
         }
     }
@@ -159,7 +160,7 @@ import kotlin.math.roundToInt
     val source = exercise.optJSONObject("source") ?: JSONObject()
     val hasWeight = defaults.optBoolean("has_weight", source.optBoolean("has_weight"))
     val hasTime = defaults.optBoolean("has_time", source.optBoolean("has_time"))
-    var editing by remember(key) { mutableStateOf(false) }
+    var editing by remember(key, model.setsEditable) { mutableStateOf(false) }
     val planned = if (hasTime) "${set.text("default_time", defaults.text("time", "30"))} сек" else "${set.text("default_reps", defaults.text("reps", "10"))} повт." + if (hasWeight) " · ${set.text("default_weight", defaults.text("weight", "0"))} кг" else ""
     val actual = if (hasTime) "$time сек" else "$reps повт." + if (hasWeight) " · $weight кг" else ""
     val completedTint by animateColorAsState(if (logged != null) androidx.compose.ui.graphics.Color(0xffdcfce7) else MaterialTheme.colorScheme.surfaceVariant, label = "set-completed")
@@ -173,21 +174,72 @@ import kotlin.math.roundToInt
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text(if (logged != null) "Результат" else "План", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (logged != null) "Результат" else if (model.plan.finishedEarly) "Пропущено" else "План", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (logged != null) actual else planned, style = MaterialTheme.typography.labelMedium)
                 if (logged?.optBoolean("queued") == true) Text("В очереди · сохранено на устройстве", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 if (logged != null) Text("План: $planned", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (logged != null) OutlinedButton(onClick = { model.error = null; editing = true }, modifier = Modifier.semantics { contentDescription = "Изменить подход ${set.optInt("set_index")}" },
+            if (model.setsEditable && logged != null) OutlinedButton(onClick = { model.error = null; editing = true }, modifier = Modifier.semantics { contentDescription = "Изменить подход ${set.optInt("set_index")}" },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(9.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Изменить", style = MaterialTheme.typography.labelSmall) }
-            if (logged == null) OutlinedButton(onClick = {
+            if (model.setsEditable && logged == null) OutlinedButton(onClick = {
                 if (hasTime) { if ((time.toIntOrNull() ?: 0) > 0) model.startExecution(exercise, set, reps, weight, time) }
                 else model.openRest(exercise, set, reps, weight, time)
             }, shape = androidx.compose.foundation.shape.RoundedCornerShape(9.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), enabled = !model.workoutTimerActive) {
                 Text(if (hasTime) "▷ Начать" else "+ Отметить", style = MaterialTheme.typography.labelSmall)
             }
         }
-        if (editing && logged != null) CompletedSetDialog(model, exercise, set, defaults, logged) { editing = false }
+        if (model.setsEditable && editing && logged != null) CompletedSetDialog(model, exercise, set, defaults, logged) { editing = false }
 
+    }
+}
+
+internal val finishReasons = mapOf(
+    "time" to "Не хватило времени",
+    "fatigue" to "Усталость",
+    "pain" to "Боль или дискомфорт",
+    "equipment" to "Занят тренажёр",
+    "other" to "Другое"
+)
+
+@Composable private fun WorkoutStatusAction(model: AppModel) {
+    val plan = model.plan
+    val progress = remember(plan) { workoutProgress(plan) }
+    if (!progress.canFinish && !progress.early) return
+    val blocker = model.workoutStatusBlocker
+    val enabled = blocker == null && !model.changingWorkoutStatus && !model.busy
+    var confirming by remember(plan) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(onClick = {
+            if (progress.early) model.changeWorkoutStatus(plan) else confirming = true
+        }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text(if (progress.early) "Возобновить тренировку" else "Завершить тренировку досрочно")
+        }
+        if (model.changingWorkoutStatus) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if (blocker != null) Text(blocker, style = MaterialTheme.typography.bodySmall)
+    }
+    if (confirming) {
+        var reason by remember(plan) { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { confirming = false },
+            title = { Text("Завершить тренировку досрочно?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Упражнения: ${progress.doneExercises}/${progress.totalExercises} · Подходы: ${progress.doneSets}/${progress.totalSets}")
+                    Text("Оставшиеся подходы будут отмечены как пропущенные: ${progress.remaining}. Результаты сохранятся.")
+                    Text("Причина (необязательно)", style = MaterialTheme.typography.titleSmall)
+                    finishReasons.forEach { (code, label) ->
+                        Row(Modifier.fillMaxWidth().clickable { reason = if (reason == code) "" else code }
+                            .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = reason == code, onClick = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { Button(enabled = enabled, onClick = {
+                confirming = false
+                model.changeWorkoutStatus(plan, reason)
+            }) { Text("Завершить") } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Отмена") } })
     }
 }

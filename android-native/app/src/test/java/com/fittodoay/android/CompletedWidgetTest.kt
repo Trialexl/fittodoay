@@ -20,5 +20,11 @@ class CompletedWidgetTest {
         assertFalse(widgetAvailable(plan,"2026-12-13",0))
         logs.remove(0)
         assertFalse(available())
+        plan.put("status", "completed_early")
+        assertTrue(available())
+        assertFalse(widgetAvailable(plan, "2026-12-13", 0))
+        assertFalse(widgetAvailable(plan, "2026-12-12", 1))
+        first.put("queued", true)
+        assertFalse(available())
     }
 }

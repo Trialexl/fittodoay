@@ -1,15 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
+import WorkoutPage from "@/app/workout/page";
 import { Checklist, type WorkoutPlan } from "./Checklist";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), pending: [], refresh: vi.fn(), resolveReadback: null as null | (() => void) }));
-vi.mock("@/state/AuthContext", () => ({ useAuth: () => ({ token: "test" }) }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), pending: [] as WorkoutPlan["logs"], refresh: vi.fn(), resolveReadback: null as null | (() => void) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams("date=2026-11-06") }));
+vi.mock("@/state/AuthContext", () => ({ useAuth: () => ({ token: "test", user: { id: 1 } }) }));
 vi.mock("@/state/ThemeContext", () => ({ useTheme: () => ({ designVersion: "v2", muscleSummaryView: "chips" }) }));
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), apiFetch: mocks.api }));
 vi.mock("@/lib/workoutAudio", () => ({ getSharedWorkoutAudio: () => null }));
 vi.mock("@/hooks/useOfflineWorkoutQueue", () => ({ useOfflineWorkoutQueue: () => ({
-  pendingLogs: mocks.pending, pendingCount: 0, syncing: false, syncError: null,
+  pendingLogs: mocks.pending, pendingCount: mocks.pending.length, syncing: false, syncError: null,
   enqueueLog: vi.fn(), processQueue: vi.fn(),
 }) }));
 afterEach(cleanup);
@@ -26,6 +28,7 @@ const plan: WorkoutPlan = {
 };
 
 beforeEach(() => {
+  mocks.pending = [];
   localStorage.clear();
   HTMLElement.prototype.scrollTo = vi.fn();
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:workout-widget") });
@@ -55,6 +58,77 @@ beforeEach(() => {
     if (path.includes("/weigh-in/")) return { date: plan.date, weight_kg: null };
     return { items: [] };
   });
+});
+
+const partial = { id: plan.id, date: plan.date, plan_snapshot: { folders: plan.folders, date: plan.date }, set_logs: plan.logs.slice(0, 4), status: "pending" };
+const early = { ...partial, status: "completed_early", finish_reason: "time" };
+const finishLabel = "Завершить тренировку досрочно";
+
+async function showWorkout(initial: typeof partial) {
+  const fallback = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string, options: unknown) => {
+    if (path.startsWith("/api/workouts/plan/")) return initial;
+    if (path === "/api/workouts/finish-early/") return early;
+    if (path === "/api/workouts/resume/") return partial;
+    return fallback(path, options);
+  });
+  await act(async () => { render(<SWRConfig value={{ provider: () => new Map() }}><WorkoutPage /></SWRConfig>); });
+}
+
+it("finishes early with confirmed active progress and uses the returned plan", async () => {
+  await showWorkout(partial);
+  fireEvent.click(screen.getByText(finishLabel));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("Упражнения: 1/2");
+  expect(dialog.textContent).toContain("Подходы: 4/6");
+  expect(dialog.textContent).toContain("Будет пропущено подходов: 2");
+  fireEvent.click(screen.getByText("Не хватило времени"));
+  fireEvent.click(screen.getByRole("button", { name: "Завершить" }));
+  expect(await screen.findByText(/Тренировка завершена досрочно · 67%/)).toBeTruthy();
+  expect(mocks.api).toHaveBeenCalledWith("/api/workouts/finish-early/", {
+    method: "POST", token: "test", body: JSON.stringify({ date: plan.date, reason: "time" }),
+  });
+  expect(screen.getByRole("button", { name: "Открыть виджет тренировки" })).toBeTruthy();
+  expect(screen.getAllByText("Пропущен")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /Изменить подход|Отметить подход/ })).toBeNull();
+});
+
+it("keeps early results locked on resume failure and restores only actual logs on retry", async () => {
+  await showWorkout(early);
+  expect(screen.getByText("Не хватило времени")).toBeTruthy();
+  const resume = screen.getByText("Возобновить тренировку");
+  mocks.api.mockRejectedValueOnce(new Error("Ошибка возобновления"));
+  fireEvent.click(resume);
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Ошибка возобновления");
+  expect(screen.getAllByText("Пропущен")).toHaveLength(2);
+  fireEvent.click(resume);
+  expect(await screen.findByText(finishLabel)).toBeTruthy();
+  expect(mocks.api).toHaveBeenCalledWith("/api/workouts/resume/", {
+    method: "POST", token: "test", body: JSON.stringify({ date: plan.date }),
+  });
+  expect(screen.getAllByRole("button", { name: /Отметить подход/ })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Изменить подход 1" })).toBeTruthy();
+  expect(screen.queryByText("Пропущен")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Открыть виджет тренировки" })).toBeNull();
+});
+
+it("does not count queued sets as early results or block resuming the saved plan", async () => {
+  mocks.pending = [{ ...plan.logs[4], offlineId: "stale" }];
+  await showWorkout(early);
+  expect(screen.getAllByText("Пропущен")).toHaveLength(2);
+  expect(screen.getByText("Возобновить тренировку").closest("button")?.disabled).toBe(false);
+});
+
+it("prevents resuming while the early widget is loading", async () => {
+  await showWorkout(early);
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Открыть виджет тренировки" }));
+  expect(screen.getByText("Возобновить тренировку").closest("button")?.disabled).toBe(true);
+});
+
+it("does not suggest a next set after early completion", async () => {
+  await showWorkout(early);
+  expect(screen.queryByText("Твой следующий подход")).toBeNull();
 });
 
 it("offers the backend widget when the workout is complete", async () => {

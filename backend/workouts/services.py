@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List
 
+from django.db import transaction
 from django.db.models import Prefetch
 
 from programs.models import DayTemplate, ProgramFolder, TemplateExercise
@@ -122,9 +123,14 @@ def _template_display_name(template: DayTemplate) -> str:
     return f"{template.name} - не активен"
 
 
+@transaction.atomic
 def generate_daily_plan(user, target_date: date | None = None) -> WorkoutDay:
     target_date = target_date or date.today()
-    day, _ = WorkoutDay.objects.get_or_create(user=user, date=target_date)
+    day, _ = WorkoutDay.objects.select_for_update().get_or_create(
+        user=user, date=target_date
+    )
+    if day.status == WorkoutDay.Status.COMPLETED_EARLY:
+        return day
     logged_ids = set(day.set_logs.values_list("template_exercise_id", flat=True))
     # Reviewing a past workout must not replace its targets with today's program.
     if logged_ids and target_date < date.today() and day.plan_snapshot:
@@ -271,7 +277,7 @@ def generate_daily_plan(user, target_date: date | None = None) -> WorkoutDay:
     return day
 
 
-def update_workout_status(day: WorkoutDay):
+def active_set_progress(day: WorkoutDay):
     expected = {
         (entry["template_exercise_id"], item["set_index"])
         for folder in (day.plan_snapshot or {}).get("folders", [])
@@ -281,7 +287,12 @@ def update_workout_status(day: WorkoutDay):
         for item in entry.get("sets", [])
     }
     recorded = set(day.set_logs.values_list("template_exercise_id", "set_index"))
-    if expected and expected.issubset(recorded):
+    return expected, expected & recorded
+
+
+def update_workout_status(day: WorkoutDay):
+    expected, recorded = active_set_progress(day)
+    if expected and expected == recorded:
         if day.status != WorkoutDay.Status.COMPLETED:
             day.status = WorkoutDay.Status.COMPLETED
             day.save(update_fields=["status"])

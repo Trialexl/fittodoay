@@ -19,6 +19,7 @@ internal fun widgetAvailable(plan: JSONObject, date: String, saving: Int): Boole
     val expected = plan.array("folders").flatMap { it.array("templates") }.flatMap { it.array("exercises") }
         .filter { it.optBoolean("is_active", true) }
         .flatMap { exercise -> exercise.array("sets").map { exercise.optInt("template_exercise_id") to it.optInt("set_index") } }
+    if (plan.finishedEarly) return expected.any { it in logged } && plan.array("logs").none { it.optBoolean("queued") }
     return expected.isNotEmpty() && logged.containsAll(expected)
 }
 

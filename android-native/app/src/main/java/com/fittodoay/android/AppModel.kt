@@ -514,7 +514,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                 } catch (e: IOException) {
                     if (!isTransientLocalFailure(e)) throw e
                     val stored = repo.read(requestedDate) ?: throw e
-                    if (applies()) { plan = stored; usingLocalData = true }
+                    if (applies() && repo.revision(requestedDate) == revision) { plan = stored; usingLocalData = true }
                 }
                 if (applies()) recommendations = emptyList()
                 // Keep the program definition needed for dates not yet opened offline.
@@ -583,6 +583,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         onSaved?.invoke(); load(); notice = "Сохранено"
     }
     fun delete(path: String, onDeleted: (() -> Unit)? = null) = run {
+        if (path.startsWith("/api/workouts/logs/") && !setsEditable) return@run
         api.call(path, "DELETE")
         Regex("^/api/technique-reviews/(\\d+)/$").matchEntire(path)?.groupValues?.get(1)?.toIntOrNull()?.let { reviewId ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalMediaStore(getApplication(), token).removeReviewVideo(reviewId) }
@@ -657,14 +658,45 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var widgetPreview by mutableStateOf<java.io.File?>(null); private set
     var widgetLoading by mutableStateOf(false); private set
     var widgetDate by mutableStateOf(""); private set
+    val changingWorkoutStatus get() = operations.containsKey("workout-status")
+    val setsEditable get() = plan.allowsSetWrite(date, changingWorkoutStatus)
+    val workoutStatusBlocker get() = statusBlocker(plan, date, workoutTimerActive || timerChanging,
+        workoutSaving, maxOf(pendingCount, workoutSync.pending), workoutSync.syncing)
+
+    fun changeWorkoutStatus(expected: JSONObject, reason: String = "") {
+        if (expected !== plan || token.isEmpty() || changingWorkoutStatus || busy) return
+        val resume = expected.finishedEarly
+        if (!resume && !workoutProgress(expected).canFinish) return
+        workoutStatusBlocker?.let { error = it; return }
+        val selected = date
+        val account = token
+        val repo = repository()
+        val revision = repo.revision(selected)
+        run("workout-status") {
+            require(isOnline()) { "Для изменения статуса подключитесь к интернету." }
+            closeWorkoutWidget()
+            val snapshot = try {
+                repo.changeStatus(selected, revision, expected.getInt("id"), resume, reason)
+            } catch (e: Exception) {
+                if (e is CancellationException || e is ApiException && e.status == 401 || date == selected) throw e
+                return@run
+            }
+            if (account == token && date == selected && repo.revision(selected) == snapshot.revision) {
+                plan = snapshot.plan
+                recommendations = emptyList()
+                usingLocalData = false
+            }
+        }
+    }
+
     fun openWorkoutWidget(date: String) = run("widget") {
-        if (!widgetAvailable(plan, date, workoutSaving) || this.date != date) return@run
+        if (changingWorkoutStatus || !widgetAvailable(plan, date, workoutSaving) || this.date != date) return@run
         val requestedPlan = plan
         widgetPreview = null; widgetDate = date; widgetLoading = true
         try {
             require(isOnline()) { "Виджет итогов генерируется на сервере — подключитесь к интернету." }
             val bytes = api.binary(workoutWidgetPath(date))
-            if (requestedPlan === plan && this.date == date && widgetAvailable(plan, date, workoutSaving)) {
+            if (!changingWorkoutStatus && requestedPlan === plan && this.date == date && widgetAvailable(plan, date, workoutSaving)) {
                 widgetPreview = WorkoutWidgetStore(getApplication()).preview(date, bytes)
             }
         } finally { widgetLoading = false }
@@ -704,6 +736,10 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         }
     }
     fun logSet(exercise: JSONObject, set: JSONObject, reps: String, weight: String, time: String, existing: JSONObject?, workoutDay: Int = plan.optInt("id"), workoutDate: String = date, onSaved: (() -> Unit)? = null) {
+        if (changingWorkoutStatus || (workoutDate == date && plan.finishedEarly)) {
+            error = "Сначала возобновите тренировку."
+            return
+        }
         val body = try { setLogPayload(workoutDay, exercise, set.getInt("set_index"), reps, weight, time) }
         catch (e: IllegalArgumentException) { error = e.message; return }
         val path = "/api/workouts/logs/" + (existing?.takeUnless { it.optBoolean("queued") }?.let { "${it.getInt("id")}/" } ?: "")
@@ -723,7 +759,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     }
     fun openRest(exercise: JSONObject, set: JSONObject, reps: String, weight: String, time: String,
         workoutDay: Int = plan.optInt("id"), workoutDate: String = date, restSeconds: Int? = null, finalSet: Boolean? = null) {
-        if (timerChanging || workoutTimerActive) return
+        if (!setsEditable || workoutDate != date || timerChanging || workoutTimerActive) return
         val pending = obj("exercise" to exercise, "set" to set, "reps" to reps, "weight" to weight, "time" to time,
             "date" to workoutDate, "plan_id" to workoutDay, "is_final" to (finalSet ?: isFinalWorkoutSet(plan, exercise, set)))
         beginRest(pending, restSeconds ?: restSecondsForSet(plan, exercise, set))
@@ -753,7 +789,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     }
     fun startExecution(exercise: JSONObject, set: JSONObject, reps: String, weight: String, time: String) {
         val seconds = time.toIntOrNull() ?: return
-        if (seconds <= 0 || timerChanging || workoutTimerActive) return
+        if (!setsEditable || seconds <= 0 || timerChanging || workoutTimerActive) return
         timerChanging = true
         val now = System.currentTimeMillis(); val deadline = now + seconds * 1000L
         val state = obj("exercise" to exercise, "set" to set, "reps" to reps, "weight" to weight, "time" to time,
@@ -786,6 +822,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         localWorkoutWrite(key) { it.stage(key, "/api/workouts/weigh-in/", "PUT", workoutDate, obj("date" to workoutDate, "weight_kg" to kg), null, base) }
     }
     fun undoCompletedSet(log: JSONObject, onUndone: () -> Unit) {
+        if (!setsEditable) return
         val base = plan; val workoutDate = date
         localWorkoutWrite("undo:${log.optInt("template_exercise")}:${log.optInt("set_index")}", onUndone) { it.undo(log, workoutDate, base) }
     }

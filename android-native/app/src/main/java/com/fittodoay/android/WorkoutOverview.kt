@@ -28,7 +28,11 @@ import kotlin.math.roundToInt
     MaterialTheme(colorScheme = fitColors(true, accent, true)) {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Color(0xff202633), contentColor = Color.White) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (model.plan.finishedEarly) {
+                    Text("Тренировка завершена досрочно", style = MaterialTheme.typography.titleMedium)
+                    finishReasons[model.plan.text("finish_reason")]?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("СЕГОДНЯ В ФОКУСЕ", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), color = Color(0xffb6bfce))
                         Text(focus, style = MaterialTheme.typography.titleMedium)

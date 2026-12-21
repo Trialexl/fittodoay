@@ -62,29 +62,46 @@ def _logs_by_exercise(day: WorkoutDay) -> dict[int, list[Any]]:
     return grouped
 
 
-def _find_previous_matching_day(
-    day: WorkoutDay, lineup: dict[int, tuple | None]
-) -> WorkoutDay | None:
+def _completed_lineup(exercises, logs):
+    return {
+        item["id"]: item["source_key"]
+        for item in exercises
+        if item["sets"]
+        and {s["set_index"] for s in item["sets"]}
+        == {log.set_index for log in logs.get(item["id"], [])}
+    }
+
+
+def _find_previous_matching_day(day, exercises, logs):
+    completed = _completed_lineup(exercises, logs)
+    if not completed:
+        return None, {}
     candidates = (
         WorkoutDay.objects.filter(
             user=day.user,
             date__lt=day.date,
-            status=WorkoutDay.Status.COMPLETED,
+            status__in=WorkoutDay.FINISHED_STATUSES,
         )
         .prefetch_related("set_logs")
         .order_by("-date")
     )
     for candidate in candidates:
-        candidate_lineup = {
-            item["id"]: item["source_key"]
-            for item in _active_exercises(candidate.plan_snapshot)
+        previous = _active_exercises(candidate.plan_snapshot)
+        prior_logs = _logs_by_exercise(candidate)
+        prior = _completed_lineup(previous, prior_logs)
+        common = {
+            key
+            for key, source in completed.items()
+            if key in prior and prior[key] == source
         }
-        if candidate_lineup != lineup:
+        if not common:
             continue
-        logged_ids = {log.template_exercise_id for log in candidate.set_logs.all()}
-        if lineup.keys() <= logged_ids:
-            return candidate
-    return None
+        # Keep the identical-lineup rule for ordinary completed workouts.
+        if WorkoutDay.Status.COMPLETED_EARLY not in (day.status, candidate.status):
+            if len(common) != len(exercises) or len(common) != len(previous):
+                continue
+        return candidate, {key: prior_logs[key] for key in common}
+    return None, {}
 
 
 def _shape(logs: list[Any]) -> str:
@@ -144,16 +161,19 @@ def _recommendation_text(item: dict[str, Any]) -> str:
 
 def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
     exercises = _active_exercises(day.plan_snapshot)
-    lineup = {item["id"]: item["source_key"] for item in exercises}
     current_logs = _logs_by_exercise(day)
-    previous = _find_previous_matching_day(day, lineup)
-    previous_logs = _logs_by_exercise(previous) if previous else {}
-
+    previous, previous_logs = _find_previous_matching_day(day, exercises, current_logs)
     current_load = _load(day)
-    previous_load = _load(previous) if previous else None
     load_delta = None
-    if previous_load:
-        load_delta = round((current_load - previous_load) / previous_load * 100, 1)
+    if previous:
+        previous_load = sum(
+            _compute_load(log) for logs in previous_logs.values() for log in logs
+        )
+        comparable = sum(
+            _compute_load(log) for key in previous_logs for log in current_logs[key]
+        )
+        if previous_load:
+            load_delta = round((comparable - previous_load) / previous_load * 100, 1)
 
     rows = []
     for exercise in exercises:
@@ -165,7 +185,11 @@ def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
             float(log.actual_weight) for log in current if log.actual_weight
         ]
         old_weights = [float(log.actual_weight) for log in old if log.actual_weight]
-        if current_weights and old_weights and max(current_weights) > max(old_weights):
+        if not old:
+            badge, tone = "—", "muted"
+        elif (
+            current_weights and old_weights and max(current_weights) > max(old_weights)
+        ):
             badge, tone = "вес ↑", "blue"
         elif (
             current_weights and old_weights and max(current_weights) < max(old_weights)
@@ -191,16 +215,30 @@ def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
     for folder in generate_recommendations_for_day(day):
         for item in folder.get("recommendations", []):
             recommendations.append(_recommendation_text(item))
-    if not recommendations:
+    if not recommendations and day.status != WorkoutDay.Status.COMPLETED_EARLY:
         recommendations = [
             f"{row['name']}: сохранить текущую схему."
             for row in rows[: min(5, len(rows))]
         ]
 
-    completed_sets = sum(len(current_logs.get(item["id"], [])) for item in exercises)
+    completed_sets = sum(
+        len(
+            {s["set_index"] for s in item["sets"]}
+            & {log.set_index for log in current_logs.get(item["id"], [])}
+        )
+        for item in exercises
+    )
     planned_sets = _planned_sets(exercises)
     complete = planned_sets > 0 and completed_sets >= planned_sets
-    if load_delta is None:
+    partial_comparison = previous and WorkoutDay.Status.COMPLETED_EARLY in (
+        day.status,
+        previous.status,
+    )
+    if partial_comparison and load_delta is not None:
+        verdict = (
+            f"Нагрузка по общим полностью выполненным упражнениям: {load_delta:+g}%."
+        )
+    elif load_delta is None:
         verdict = "Тренировка завершена. Сопоставимой сессии с тем же составом упражнений пока нет."
     elif load_delta >= 0:
         verdict = f"{'Полная сессия' if complete else 'Сессия записана'}; нагрузка FitTODOay выросла на {load_delta:g}%."
@@ -217,7 +255,15 @@ def build_workout_widget_data(day: WorkoutDay) -> dict[str, Any]:
         "date": day.date,
         "title": title,
         "load": current_load,
+        "tonnage": sum(
+            (log.actual_weight or 0) * (log.actual_reps or 0)
+            for log in day.set_logs.all()
+        ),
+        "completion_percent": (
+            round(100 * completed_sets / planned_sets) if planned_sets else 0
+        ),
         "load_delta": load_delta,
+        "partial_comparison": bool(partial_comparison),
         "completed_sets": completed_sets,
         "planned_sets": planned_sets,
         "logging_window": _logging_window(day),
@@ -288,13 +334,16 @@ def render_workout_widget(day: WorkoutDay) -> bytes:
     rounded((790, 48, 1016, 180), 30, "#14352f", "#216b57", 2)
     put(
         (903, 89),
-        f"{data['completed_sets']} / {data['planned_sets']}",
+        f"{data['completion_percent']}%",
         34,
         green,
         True,
         "mm",
     )
-    put((903, 142), "подходов", 18, "#b8f4dc", False, "mm")
+    label = (
+        "досрочно" if day.status == WorkoutDay.Status.COMPLETED_EARLY else "выполнено"
+    )
+    put((903, 142), label, 18, "#b8f4dc", False, "mm")
 
     delta = (
         "—"
@@ -305,8 +354,18 @@ def render_workout_widget(day: WorkoutDay) -> bytes:
         ("НАГРУЗКА", f"{data['load']:,.0f}".replace(",", " "), delta),
         ("ВЫПОЛНЕНО", f"{data['completed_sets']} / {data['planned_sets']}", "подходов"),
         ("ОКНО ЛОГОВ", f"{data['logging_window'] or '—'} мин", "первая–последняя"),
-        ("ИНТЕРВАЛ", f"{data['gap_days'] or '—'} дней", "тот же состав"),
+        (
+            "ИНТЕРВАЛ",
+            f"{data['gap_days'] or '—'} дней",
+            "общие упражнения" if data["partial_comparison"] else "тот же состав",
+        ),
     ]
+    if day.status == WorkoutDay.Status.COMPLETED_EARLY:
+        cards[2] = (
+            "ТОННАЖ",
+            f"{data['tonnage']:,.0f} кг".replace(",", " "),
+            "по факту",
+        )
     for index, (label, value, sub) in enumerate(cards):
         x = 64 + index * 244
         rounded((x, 218, x + 224, 350), 20, panel, line)
@@ -350,6 +409,8 @@ def render_workout_widget(day: WorkoutDay) -> bytes:
     rounded((64, panel_y, 1016, panel_y + recommendation_height), 24, panel, line)
     put((90, panel_y + 22), "СЛЕДУЮЩИЙ РАЗ", 20, blue, True)
     y = panel_y + 67
+    if not data["recommendations"]:
+        put((94, y), "Нет рекомендаций по выполненным упражнениям.", 17, muted)
     for index, recommendation in enumerate(data["recommendations"], start=1):
         put((94, y), index, 17, green, True)
         lines = wrapped(recommendation, 840, 17)

@@ -54,7 +54,7 @@ def visible_workout_or_404(user, day_id: int) -> WorkoutDay:
     workout = get_object_or_404(
         WorkoutDay.objects.select_related("user", "user__profile"),
         id=day_id,
-        status=WorkoutDay.Status.COMPLETED,
+        status__in=WorkoutDay.FINISHED_STATUSES,
     )
     if not can_view_workout(user, workout):
         raise Http404
@@ -196,7 +196,7 @@ class ProfileDetailView(APIView):
 
     def stats(self, user):
         completed = WorkoutDay.objects.filter(
-            user=user, status=WorkoutDay.Status.COMPLETED
+            user=user, status__in=WorkoutDay.FINISHED_STATUSES
         )
         today = timezone.localdate()
         dates = set(completed.values_list("date", flat=True))
@@ -324,7 +324,7 @@ class FeedView(APIView):
             WorkoutDay.objects.filter(
                 user_id__in=followed_ids,
                 user__profile__workout_visibility=UserProfile.WorkoutVisibility.FOLLOWERS,
-                status=WorkoutDay.Status.COMPLETED,
+                status__in=WorkoutDay.FINISHED_STATUSES,
             )
             .select_related("user", "user__profile")
             .prefetch_related("set_logs", "social_likes", "social_comments")

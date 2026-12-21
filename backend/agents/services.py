@@ -2215,6 +2215,7 @@ class LLMProgramChatService:
         return {
             "date": day.date.isoformat(),
             "status": day.status,
+            "finish_reason": day.finish_reason,
             "planned_sets": planned_sets,
             "logged_sets": logs_count,
             "completion_percent": completion_percent,

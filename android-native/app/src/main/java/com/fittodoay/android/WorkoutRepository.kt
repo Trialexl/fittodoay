@@ -63,9 +63,22 @@ class WorkoutRepository private constructor(private val context: Context, privat
         publish()
         return snapshot
     }
+    // Serialize the server decision with outbox delivery, edits and remote plan acceptance.
+    suspend fun changeStatus(date: String, expectedRevision: Long, planId: Int, resume: Boolean, reason: String) =
+        withContext(Dispatchers.IO) { sending.withLock { local.withLock {
+            check(store.queue().isEmpty()) { "Дождитесь синхронизации результатов." }
+            check(revision(date) == expectedRevision) { "План изменился. Проверьте чеклист." }
+            val updated = remote.changeWorkoutStatus(date, planId, resume, reason)
+            val snapshot = commit(date, updated)
+            LocalDataStore(context, token).write("/api/workouts/plan/?date=$date", updated)
+            snapshot
+        } } }
+
     suspend fun stage(key: String, path: String, method: String, date: String, body: JSONObject, original: JSONObject?, basePlan: JSONObject): WorkoutSnapshot = withContext(Dispatchers.IO) {
         local.withLock {
-            val projected = store.stage(key, path, method, date, body, original, store.plan(date) ?: basePlan)
+            val current = store.plan(date) ?: basePlan
+            check(!path.startsWith("/api/workouts/logs/") || !current.finishedEarly) { "Сначала возобновите тренировку." }
+            val projected = store.stage(key, path, method, date, body, original, current)
             val result = commit(date, projected, persist = false)
             schedule()
             result
@@ -77,6 +90,7 @@ class WorkoutRepository private constructor(private val context: Context, privat
             val pending = store.queue().firstOrNull { it.text("key") == key }
             val original = if (log.optBoolean("queued")) pending?.optJSONObject("original") else log
             val plan = store.plan(date) ?: basePlan
+            check(!plan.finishedEarly) { "Сначала возобновите тренировку." }
             if (original == null && pending?.optBoolean("attempted") != true) {
                 commit(date, store.cancel(key, date, plan), persist = false)
             } else {

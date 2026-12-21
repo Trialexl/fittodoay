@@ -553,7 +553,11 @@ def _upsert_workout_set(
     ).first()
     if template_exercise is None:
         raise ValueError("Упражнение дня не найдено")
-    day, _ = WorkoutDay.objects.get_or_create(user_id=user_id, date=workout_date)
+    day, _ = WorkoutDay.objects.select_for_update().get_or_create(
+        user_id=user_id, date=workout_date
+    )
+    if day.status == WorkoutDay.Status.COMPLETED_EARLY:
+        raise ValueError("Сначала возобновите тренировку")
     log, _ = WorkoutSetLog.objects.update_or_create(
         workout_day=day,
         template_exercise=template_exercise,

@@ -137,12 +137,20 @@ class WorkoutDaySerializer(serializers.ModelSerializer):
             "id",
             "date",
             "status",
+            "finish_reason",
             "plan_snapshot",
             "set_logs",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
+
+
+class FinishEarlySerializer(serializers.Serializer):
+    date = serializers.DateField()
+    reason = serializers.ChoiceField(
+        choices=WorkoutDay.FinishReason.choices, allow_blank=True, default=""
+    )
 
 
 class WorkoutPlanRequestSerializer(serializers.Serializer):
