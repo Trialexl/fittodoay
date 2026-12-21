@@ -1,21 +1,48 @@
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
+
+from social.serializers import avatar_url
 
 from .models import User, UserProfile, UserFeedback
 from .services import build_ai_prompt
 
 
 class UserSerializer(serializers.ModelSerializer):
+    avatar_url = serializers.SerializerMethodField()
+    workout_visibility = serializers.CharField(
+        source="profile.workout_visibility", default=None
+    )
+    follow_policy = serializers.CharField(source="profile.follow_policy", default=None)
+
+    def get_avatar_url(self, user):
+        return avatar_url(user, self.context.get("request"))
+
     class Meta:
         model = User
-        fields = ["id", "email", "first_name", "last_name", "date_joined"]
+        fields = [
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "date_joined",
+            "avatar_url",
+            "workout_visibility",
+            "follow_policy",
+        ]
         read_only_fields = fields
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
+    avatar_url = serializers.SerializerMethodField()
+    user_id = serializers.IntegerField(read_only=True)
+
+    def get_avatar_url(self, profile):
+        return avatar_url(profile.user, self.context.get("request"))
+
     class Meta:
         model = UserProfile
         fields = [
@@ -29,8 +56,12 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "health_limitations",
             "preferred_schedule_notes",
             "updated_at",
+            "avatar_url",
+            "workout_visibility",
+            "follow_policy",
+            "user_id",
         ]
-        read_only_fields = ["updated_at"]
+        read_only_fields = ["updated_at", "workout_visibility", "follow_policy", "user_id"]
 
 
 class LLMPreferencesSerializer(serializers.Serializer):
@@ -94,6 +125,13 @@ class RegisterSerializer(serializers.Serializer):
     profile = UserProfileSerializer()
 
     def validate_email(self, value: str) -> str:
+        local, domain = value.lower().rsplit("@", 1)
+        if (
+            settings.DJANGO_ENVIRONMENT == "production"
+            and local.startswith("android-")
+            and domain == "example.invalid"
+        ):
+            raise serializers.ValidationError("Укажите действующий email.")
         if User.objects.filter(email=value).exists():
             raise serializers.ValidationError(
                 "Пользователь с таким email уже существует"

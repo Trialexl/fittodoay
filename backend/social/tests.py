@@ -121,12 +121,40 @@ def test_profile_social_defaults_and_avatar_upload_path():
     assert profile.avatar.name.endswith(".png")
 
 
-def test_user_search_requires_three_chars_excludes_self_and_matches_identity_fields():
+def test_user_search_requires_three_chars_excludes_self_and_matches_public_identity_only():
     alice = make_user("alice@example.com", "Alice", "Able")
     bob = make_user("bob@example.com", "Bobby", "Baker")
     client = client_for(alice)
 
     assert client.get("/api/social/users/?q=bo").status_code == 400
+    for query in ("bob", "Baker", "example.com"):
+        assert client.get("/api/social/users/", {"q": query}).data["results"] == []
+    profile = client.get(f"/api/social/profile/{bob.id}/")
+    assert profile.data["display_name"] == f"Спортсмен #{bob.id}"
+    privacy = "/api/social/privacy/"
+    owner = client_for(bob)
+    for payload in (
+        {"display_name": bob.email},
+        {"nickname": "xy"},
+        {"nickname": "bad-name"},
+        {"nickname": "аБв"},
+        {"nickname": "x" * 31},
+        {"workout_visibility": "public"},
+    ):
+        assert owner.patch(privacy, payload, format="json").status_code == 400
+    saved = owner.patch(
+        privacy, {"display_name": "Bobby Baker", "nickname": "Gym_123"}, format="json"
+    )
+    assert saved.status_code == 200 and saved.data == owner.get(privacy).data
+    assert (
+        client.patch(privacy, {"nickname": "gym_123"}, format="json").status_code == 400
+    )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        UserProfile.objects.filter(user=alice).update(nickname="GYM_123")
+    assert (
+        client.get("/api/social/users/?q=gym").data["results"][0]["nickname"]
+        == "Gym_123"
+    )
     response = client.get("/api/social/users/?q=bob")
     assert response.status_code == 200
     assert [item["id"] for item in response.data["results"]] == [bob.id]
@@ -172,6 +200,50 @@ def test_follow_open_and_approval_flows_are_idempotent_and_manage_requests():
         == 404
     )
     assert client.post(f"/api/social/users/{follower.id}/follow/").status_code == 400
+
+
+def test_missing_profile_denies_social_access_without_server_errors():
+    user = User.objects.create_user(email="no-profile@example.com")
+    viewer = client_for(make_user("other@example.com"))
+    assert viewer.get(f"/api/social/profile/{user.id}/").status_code == 404
+    assert viewer.post(f"/api/social/users/{user.id}/follow/").status_code == 404
+    assert viewer.get(f"/api/social/avatar/{user.id}/").status_code == 404
+    assert client_for(user).get("/api/social/privacy/").status_code == 404
+
+
+def test_relationships_and_stats_follow_privacy_changes():
+    owner = make_user("private@example.com")
+    viewer = make_user("viewer@example.com")
+    profile = f"/api/social/profile/{owner.id}/"
+    follow = f"/api/social/users/{owner.id}/follow/"
+    owner_client, client = client_for(owner), client_for(viewer)
+    assert APIClient().get(profile).status_code in (401, 403)
+    owner_client.patch("/api/social/privacy/", {"follow_policy": "approval"})
+    assert client.get(profile).data["follow_status"] is None
+    pending = client.post(follow).data
+    assert client.get(profile).data["follow_status"] == "pending"
+    assert "stats" not in client.get(profile).data
+    request = owner_client.get("/api/social/follow-requests/").data["results"][0]
+    assert not request["user"]["follows_me"]
+    assert client.delete(follow).status_code == 204
+    assert (
+        owner_client.post(
+            f"/api/social/follow-requests/{pending['id']}/accept/"
+        ).status_code
+        == 404
+    )
+    pending = client.post(follow).data
+    owner_client.post(f"/api/social/follow-requests/{pending['id']}/accept/")
+    assert "stats" not in client.get(profile).data
+    follower = owner_client.get("/api/social/followers/").data["results"][0]
+    assert follower["follows_me"] and not follower["is_following"]
+    owner_client.patch("/api/social/privacy/", {"workout_visibility": "followers"})
+    data = client.get(profile).data
+    assert data["is_following"] and data["follow_status"] == "accepted"
+    assert data["stats"]["streak"] == 0 and data["nickname"] is None
+    assert not data["follows_me"] and owner.email not in str(data)
+    assert client.delete(follow).status_code == 204
+    assert "stats" not in client.get(profile).data
 
 
 def test_follow_lists_are_owner_scoped_and_notifications_are_created():
@@ -244,6 +316,8 @@ def test_feed_and_workout_detail_only_show_completed_visible_followed_workouts()
     assert [item["id"] for item in feed.data["results"]] == [visible.id]
     card = feed.data["results"][0]
     assert card["owner"]["id"] == owner.id
+    assert card["completion_percent"] == 100 and card["exercise_count"] == 1
+    assert card["owner"]["is_following"] and owner.email not in str(card)
     assert card["set_count"] == 1
     assert card["tonnage"] == 500.0
     assert card["program_name"].startswith("Program")
@@ -261,6 +335,21 @@ def test_feed_and_workout_detail_only_show_completed_visible_followed_workouts()
         client_for(viewer).get(f"/api/social/workouts/{visible.id}/").status_code == 404
     )
     assert client_for(viewer).get("/api/social/feed/").data["results"] == []
+
+
+def test_custom_exercise_detail_never_serializes_account_email():
+    from exercises.models import CustomExercise
+
+    owner = make_user("custom-private@example.com")
+    workout = make_workout(owner)
+    custom = CustomExercise.objects.create(user=owner, name="Squats")
+    item = workout.set_logs.get().template_exercise
+    item.exercise = None
+    item.custom_exercise = custom
+    item.save()
+    detail = client_for(owner).get(f"/api/social/workouts/{workout.pk}/").json()
+    assert detail["sets"][0]["exercise_name"] == custom.name
+    assert owner.email not in str(detail)
 
 
 def test_like_comment_delete_permissions_and_notifications_preserve_on_privacy_change():
@@ -289,6 +378,18 @@ def test_like_comment_delete_permissions_and_notifications_preserve_on_privacy_c
         {"text": "Strong work"},
         format="json",
     )
+    assert comment.data["can_delete"] is True
+    url = f"/api/social/workouts/{workout.id}/comments/"
+    Follow.objects.create(
+        follower=other, following=owner, status=Follow.Status.ACCEPTED
+    )
+    assert client_for(owner).get(url).data["results"][0]["can_delete"] is True
+    assert client_for(other).get(url).data["results"][0]["can_delete"] is False
+    notes = client_for(owner).get("/api/social/notifications/").data["results"]
+    assert {n["kind"] for n in notes} == {"like", "comment"}
+    for note in notes:
+        assert note["message"] and note["workout_day_id"] == workout.pk
+        assert note["actor"]["follows_me"] and follower.email not in str(note)
     assert comment.status_code == 201
     comments = client.get(f"/api/social/workouts/{workout.id}/comments/")
     assert comments.data["results"][0]["text"] == "Strong work"
@@ -325,6 +426,7 @@ def test_notifications_read_api_and_acceptance_notification():
 
     requester_notes = client_for(requester).get("/api/social/notifications/")
     assert requester_notes.data["unread_count"] == 1
+    assert requester_notes.data["results"][0]["message"]
     notification_id = requester_notes.data["results"][0]["id"]
     marked = client_for(requester).post(
         "/api/social/notifications/read/", {"ids": [notification_id]}, format="json"
@@ -348,7 +450,11 @@ def test_avatar_authenticated_file_response_delete_and_privacy_settings(
 
     invalid = client.post(
         "/api/social/avatar/",
-        {"avatar": SimpleUploadedFile("bad.txt", b"not-an-image", content_type="text/plain")},
+        {
+            "avatar": SimpleUploadedFile(
+                "bad.txt", b"not-an-image", content_type="text/plain"
+            )
+        },
         format="multipart",
     )
     assert invalid.status_code == 400
@@ -371,6 +477,8 @@ def test_avatar_authenticated_file_response_delete_and_privacy_settings(
     assert privacy.data == {
         "workout_visibility": "followers",
         "follow_policy": "approval",
+        "display_name": "",
+        "nickname": None,
     }
     profile = client.get("/api/profile/")
     assert profile.data["workout_visibility"] == "followers"

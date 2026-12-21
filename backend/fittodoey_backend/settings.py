@@ -15,6 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Core security
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", get_random_secret_key())
+DJANGO_ENVIRONMENT = os.environ.get("DJANGO_ENVIRONMENT", "development").strip().lower()
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 
 

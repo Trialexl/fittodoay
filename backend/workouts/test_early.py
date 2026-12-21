@@ -229,5 +229,6 @@ def test_social_shares_actual_totals_not_reason(partial):
         detail.json(),
         follower.get("/api/social/feed/").json()["results"][0],
     ]:
+        assert payload["completion_percent"] == 33 and payload["exercise_count"] == 1
         assert payload["tonnage"] == 288 and payload["set_count"] == 1
         assert "finish_reason" not in payload and "pain" not in str(payload)

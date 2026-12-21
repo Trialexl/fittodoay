@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+from pathlib import Path
+from uuid import uuid4
+
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 
 def avatar_upload_to(instance: "UserProfile", filename: str) -> str:
-    ext = filename.split(".")[-1] if "." in filename else "jpg"
-    return f"social/avatars/{instance.user_id}/{filename}.{ext}" if not filename.startswith("social/avatars/") else filename
+    return f"social/avatars/{instance.user_id}/{uuid4().hex}{Path(filename).suffix.lower()}"
 
 
 class UserManager(BaseUserManager):
@@ -101,15 +104,26 @@ class UserProfile(models.Model):
     preferred_schedule_notes = models.CharField(
         max_length=255, blank=True, help_text="Дополнительные пожелания к графику"
     )
+    display_name = models.CharField(max_length=100, blank=True, default="")
+    nickname = models.CharField(max_length=30, blank=True, null=True)
     avatar = models.ImageField(upload_to=avatar_upload_to, blank=True, null=True)
     workout_visibility = models.CharField(
-        max_length=16, choices=WorkoutVisibility.choices, default=WorkoutVisibility.NOBODY
+        max_length=16,
+        choices=WorkoutVisibility.choices,
+        default=WorkoutVisibility.NOBODY,
     )
     follow_policy = models.CharField(
         max_length=16, choices=FollowPolicy.choices, default=FollowPolicy.OPEN
     )
     llm_preferences = models.JSONField(default=dict, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                Lower("nickname"), name="unique_social_nickname_ci"
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Profile of {self.user.email}"

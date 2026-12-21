@@ -1,5 +1,6 @@
 export type SocialOwner = {
   id: number;
+  nickname?: string | null;
   display_name: string;
   avatar_url?: string | null;
 };
@@ -8,8 +9,10 @@ export type FeedItem = {
   id: number;
   owner: SocialOwner;
   date: string;
-  program_name: string;
-  day_name: string;
+  program_name: string | null;
+  day_name: string | null;
+  exercise_count: number;
+  completion_percent: number;
   set_count: number;
   tonnage: number;
   muscles: string[];
@@ -18,64 +21,51 @@ export type FeedItem = {
   liked_by_me: boolean;
 };
 
-export type WorkoutSet = {
-  reps?: number | null;
-  weight?: number | null;
-  duration_seconds?: number | null;
-  distance?: number | null;
-};
-
-export type WorkoutExercise = {
-  id?: number | string;
-  name: string;
-  sets: WorkoutSet[];
-};
-
 export type WorkoutDetail = FeedItem & {
-  can_view?: boolean;
-  private?: boolean;
-  exercises?: WorkoutExercise[];
-  sets?: Array<WorkoutSet & { exercise_name?: string }>;
+  sets: {
+    id: number;
+    exercise_name: string | null;
+    actual_reps: number | null;
+    actual_weight: number | null;
+    actual_time: number | null;
+    set_index: number;
+  }[];
 };
-
 export type SocialComment = {
   id: number;
-  author: SocialOwner;
-  text?: string;
-  body?: string;
+  user: SocialOwner;
+  text: string;
   created_at: string;
   can_delete: boolean;
 };
-
-export type SocialProfile = SocialOwner & {
-  email?: string;
-  bio?: string;
-  followers_count?: number;
-  following_count?: number;
-  workout_count?: number;
-  is_private?: boolean;
-  is_following?: boolean;
-  follow_requested?: boolean;
-  can_follow?: boolean;
+export type Status = 'accepted' | 'pending' | null;
+export type Member = SocialOwner & {
+  follow_status: Status;
+  is_following: boolean;
+  follows_me: boolean;
 };
-
-export type FollowRequest = {
-  id: number;
-  user?: SocialOwner;
-  from_user?: SocialOwner;
-  requester?: SocialOwner;
+export type FollowRequest = { id: number; user: Member };
+export type Profile = Member & {
+  stats?: {
+    workouts_count: number;
+    followers_count: number;
+    following_count: number;
+    likes_received: number;
+  };
+  workout_visibility: 'nobody' | 'followers';
 };
-
-export type SocialNotification = {
+export type Privacy = {
+  display_name: string;
+  nickname: string | null;
+  workout_visibility: Profile['workout_visibility'];
+  follow_policy: 'open' | 'approval';
+};
+export type Notice = {
   id: number;
-  text?: string;
-  message?: string;
+  actor: Member | null;
+  kind: string;
+  message: string;
   created_at: string;
-  is_read?: boolean;
-  actor?: SocialOwner;
+  workout_day_id: number | null;
+  is_read: boolean;
 };
-
-export function listFrom<T>(payload: T[] | { results?: T[] } | null | undefined): T[] {
-  if (Array.isArray(payload)) return payload;
-  return payload?.results ?? [];
-}

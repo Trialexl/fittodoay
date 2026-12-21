@@ -4,12 +4,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 data class SocialUser(
     val id: Int,
     val displayName: String,
     val avatarUrl: String,
-    val username: String = "",
+    val nickname: String = "",
+    val followsMe: Boolean = false,
 )
 
 data class SocialFeedItem(
@@ -19,6 +22,8 @@ data class SocialFeedItem(
     val dayName: String,
     val muscles: List<String>,
     val setCount: Int,
+    val exerciseCount: Int?,
+    val completion: Int?,
     val tonnage: Double,
     val liked: Boolean,
     val likeCount: Int,
@@ -51,13 +56,15 @@ enum class SocialFollowAction { FOLLOW, PENDING, UNFOLLOW }
 
 fun socialUserSearchPath(query: String): String? {
     val clean = query.trim()
-    return clean.takeIf { it.length >= 3 }?.let { "/api/social/users/?q=${URLEncoder.encode(it, "UTF-8")}" }
+    return clean.takeIf { it.codePointCount(0, it.length) >= 3 && !it.contains('@') }?.let { "/api/social/users/?q=${URLEncoder.encode(it, "UTF-8")}" }
 }
 
 fun parseSocialUser(value: JSONObject?): SocialUser {
     val user = value ?: JSONObject()
-    val display = user.text("display_name").ifBlank { user.text("name") }.ifBlank { user.text("username") }.ifBlank { "Пользователь" }
-    return SocialUser(user.optInt("id"), display, user.text("avatar_url"), user.text("username"))
+    val nick = user.text("nickname").takeIf(::validNickname).orEmpty()
+    val display = user.text("display_name").trim().takeUnless { '@' in it }.orEmpty()
+    return SocialUser(user.optInt("id"), display.ifBlank { nick.ifBlank { "Пользователь" } },
+        user.text("avatar_url"), nick, user.optBoolean("follows_me"))
 }
 
 private fun stringValues(value: Any?): List<String> = when (value) {
@@ -69,16 +76,18 @@ private fun stringValues(value: Any?): List<String> = when (value) {
 fun parseSocialFeed(value: Any): List<SocialFeedItem> = value.rows().map { row ->
     SocialFeedItem(
         id = row.optInt("id"),
-        createdAt = row.text("created_at"),
+        createdAt = row.text("date"),
         programName = row.text("program_name"),
         dayName = row.text("day_name"),
         muscles = stringValues(row.opt("muscles")),
         setCount = row.optInt("set_count"),
-        tonnage = row.optDouble("tonnage"),
-        liked = row.optBoolean("is_liked"),
+        exerciseCount = row.optInt("exercise_count", -1).takeIf { it >= 0 },
+        completion = row.optInt("completion_percent", -1).takeIf { it in 0..100 },
+        tonnage = row.optDouble("tonnage", 0.0),
+        liked = row.optBoolean("liked_by_me"),
         likeCount = row.optInt("like_count"),
         commentCount = row.optInt("comment_count"),
-        user = parseSocialUser(row.optJSONObject("user") ?: row.optJSONObject("author")),
+        user = parseSocialUser(row.optJSONObject("owner")),
         raw = row,
     )
 }
@@ -86,19 +95,19 @@ fun parseSocialFeed(value: Any): List<SocialFeedItem> = value.rows().map { row -
 fun socialUserId(user: JSONObject): Int = (user.optJSONObject("user") ?: user.optJSONObject("from_user") ?: user).optInt("id")
 
 fun socialFollowAction(user: JSONObject): SocialFollowAction = when {
-    user.optBoolean("is_following") -> SocialFollowAction.UNFOLLOW
-    user.optBoolean("follow_request_pending") || user.optBoolean("is_pending") -> SocialFollowAction.PENDING
+    user.text("follow_status") == "accepted" || user.optBoolean("is_following") -> SocialFollowAction.UNFOLLOW
+    user.text("follow_status") == "pending" -> SocialFollowAction.PENDING
     else -> SocialFollowAction.FOLLOW
 }
 
 fun applySocialLike(item: JSONObject, liked: Boolean): JSONObject {
-    val current = item.optBoolean("is_liked")
+    val current = item.optBoolean("liked_by_me")
     val count = item.optInt("like_count") + when {
         liked && !current -> 1
         !liked && current -> -1
         else -> 0
     }
-    return JSONObject(item.toString()).put("is_liked", liked).put("like_count", count.coerceAtLeast(0))
+    return JSONObject(item.toString()).put("liked_by_me", liked).put("like_count", count.coerceAtLeast(0))
 }
 
 fun parseSocialComments(value: Any): List<SocialComment> = value.rows().map { row ->
@@ -130,10 +139,72 @@ fun parseSocialNotifications(value: Any): SocialNotifications {
     )
 }
 
-fun socialPrivacyPayload(visibility: String): JSONObject {
-    require(visibility in setOf("public", "followers", "private")) { "Неизвестный уровень приватности" }
-    return obj("workout_visibility" to visibility)
+fun validNickname(value: String) = value.isEmpty() || value.matches(Regex("[A-Za-z0-9_]{3,30}"))
+
+fun socialPrivacyPayload(visibility: String, policy: String = "approval", name: String = "", nickname: String = ""): JSONObject {
+    require(visibility in setOf("nobody", "followers"))
+    require(policy in setOf("open", "approval"))
+    require(validNickname(nickname.trim()) && '@' !in name)
+    return obj("workout_visibility" to visibility, "follow_policy" to policy,
+        "display_name" to name.trim(), "nickname" to nickname.trim().ifEmpty { null })
 }
+
+fun socialAccountId(profile: JSONObject) = profile.optInt("user_id", profile.optJSONObject("user")?.optInt("id") ?: 0).takeIf { it > 0 }
+
+fun socialStats(profile: JSONObject) = profile.optJSONObject("stats")?.let { stats ->
+    listOf("workouts_count", "followers_count", "following_count", "likes_received").map { key ->
+        stats.optInt(key, -1).takeIf { it >= 0 }
+    }
+}
+
+fun socialDate(value: String, today: LocalDate = LocalDate.now()): String {
+    val date = runCatching { LocalDate.parse(value.take(10)) }.getOrNull() ?: return ""
+    return when (date) {
+        today -> "Сегодня"
+        today.minusDays(1) -> "Вчера"
+        else -> date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.forLanguageTag("ru")))
+    }
+}
+
+fun socialSets(workout: JSONObject) = workout.array("sets").groupBy { it.text("exercise_name").ifBlank { "Упражнение" } }
+    .mapValues { (_, rows) -> rows.sortedBy { it.optInt("set_index") }.map { row ->
+        val weight = row.text("actual_weight").toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()?.replace('.', ',')
+        val reps = row.text("actual_reps").takeIf { it.isNotBlank() }
+        val time = row.text("actual_time").takeIf { it.isNotBlank() }
+        val effort = when {
+            weight != null && reps != null -> "$weight кг × $reps"
+            weight != null -> "$weight кг"
+            reps != null -> "$reps повт."
+            else -> null
+        }
+        row.text("set_index") + ". " + listOfNotNull(effort, time?.let { "$it с" }).joinToString(" · ").ifEmpty { "—" }
+    } }
+
+data class SocialPage(val rows: List<JSONObject> = emptyList(), val next: String? = null)
+
+fun socialPage(path: String, response: Any, previous: List<JSONObject> = emptyList()): SocialPage {
+    val next = (response as? JSONObject)?.text("next")?.takeIf { it.isNotBlank() }?.let {
+        runCatching { java.net.URI(it) }.getOrNull()
+    }?.takeIf { it.rawPath == path.substringBefore('?') && !it.rawQuery.isNullOrEmpty() }
+        ?.let { it.rawPath + "?" + it.rawQuery }
+    return SocialPage((previous + response.rows()).distinctBy { it.optInt("id") }, next)
+}
+
+fun socialReadAll() = obj("all" to true)
+
+fun socialDestination(note: JSONObject): String? {
+    val id = note.optInt("workout_day_id")
+    val actor = note.optJSONObject("actor")?.optInt("id") ?: 0
+    return when {
+        id > 0 -> "workout:$id"
+        note.text("kind") == "follow_request" -> "requests"
+        actor > 0 -> "profile:$actor"
+        else -> null
+    }
+}
+
+fun socialRelation(user: JSONObject, status: String?) = JSONObject(user.toString())
+    .put("follow_status", status ?: JSONObject.NULL).put("is_following", status == "accepted")
 
 fun validateSocialAvatar(filename: String, mime: String?, bytes: Long): String {
     require(bytes in 1..5L * 1024 * 1024) { "Аватар должен быть не больше 5 МБ" }

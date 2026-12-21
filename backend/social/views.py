@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from accounts.models import User, UserProfile
 from programs.models import DayTemplate, ProgramFolder
 from workouts.models import WorkoutDay
+from workouts.services import active_set_progress
 from .models import Follow, SocialNotification, WorkoutComment, WorkoutLike
 from .pagination import (
     ChronologicalCursorPagination,
@@ -30,8 +31,24 @@ from .serializers import (
     PrivacySerializer,
     SocialUserSerializer,
     avatar_url,
-    display_name,
+    social_context,
 )
+
+
+def social_user_or_404(user_id):
+    return get_object_or_404(
+        User.objects.select_related("profile"),
+        pk=user_id,
+        is_active=True,
+        profile__isnull=False,
+    )
+
+
+def own_profile_or_404(request):
+    profile = getattr(request.user, "profile", None)
+    if profile is None:
+        raise Http404
+    return profile
 
 
 def accepted_follow(follower, following) -> bool:
@@ -44,7 +61,9 @@ def can_view_workout(user, workout: WorkoutDay) -> bool:
     if workout.user_id == user.id:
         return True
     return (
-        workout.user.profile.workout_visibility
+        workout.user.is_active
+        and hasattr(workout.user, "profile")
+        and workout.user.profile.workout_visibility
         == UserProfile.WorkoutVisibility.FOLLOWERS
         and accepted_follow(user, workout.user)
     )
@@ -106,14 +125,37 @@ def workout_muscles(workout: WorkoutDay):
     return sorted(names)
 
 
-def workout_card(workout: WorkoutDay, request, include_sets=False):
+def exercise_name(item):
+    movement = item.template_exercise
+    if not movement:
+        return None
+    if movement.custom_exercise:
+        return movement.custom_exercise.name
+    return str(movement.exercise) if movement.exercise else None
+
+
+def workout_card(workout: WorkoutDay, context, include_sets=False):
+    request = context["request"]
+    expected, recorded = active_set_progress(workout)
+    percent = (
+        round(100 * len(recorded) / len(expected))
+        if expected
+        else (100 if workout.status == WorkoutDay.Status.COMPLETED else 0)
+    )
+    exercises = {
+        log.template_exercise_id
+        for log in workout.set_logs.all()
+        if log.template_exercise_id
+    }
     program_name, day_name = workout_names(workout)
     data = {
         "id": workout.id,
-        "owner": SocialUserSerializer(workout.user, context={"request": request}).data,
+        "owner": SocialUserSerializer(workout.user, context=context).data,
         "date": workout.date,
         "program_name": program_name,
         "day_name": day_name,
+        "completion_percent": percent,
+        "exercise_count": len(exercises),
         "set_count": workout.set_logs.count(),
         "tonnage": tonnage(workout),
         "muscles": workout_muscles(workout),
@@ -133,14 +175,7 @@ def workout_card(workout: WorkoutDay, request, include_sets=False):
                     else None
                 ),
                 "actual_time": item.actual_time,
-                "exercise_name": (
-                    str(
-                        item.template_exercise.exercise
-                        or item.template_exercise.custom_exercise
-                    )
-                    if item.template_exercise
-                    else None
-                ),
+                "exercise_name": exercise_name(item),
             }
             for item in workout.set_logs.select_related(
                 "template_exercise__exercise", "template_exercise__custom_exercise"
@@ -149,7 +184,17 @@ def workout_card(workout: WorkoutDay, request, include_sets=False):
     return data
 
 
-class UserSearchView(generics.ListAPIView):
+class SocialListView(generics.ListAPIView):
+    user_id_field = "pk"
+
+    def get_serializer(self, *args, **kwargs):
+        if args and kwargs.get("many"):
+            ids = (getattr(item, self.user_id_field) for item in args[0])
+            kwargs["context"] = social_context(self.request, ids)
+        return super().get_serializer(*args, **kwargs)
+
+
+class UserSearchView(SocialListView):
     serializer_class = SocialUserSerializer
     pagination_class = SocialCursorPagination
 
@@ -159,10 +204,11 @@ class UserSearchView(generics.ListAPIView):
             return User.objects.none()
         return (
             User.objects.filter(
-                Q(first_name__icontains=query)
-                | Q(last_name__icontains=query)
-                | Q(email__icontains=query)
+                Q(profile__display_name__icontains=query)
+                | Q(profile__nickname__icontains=query),
+                is_active=True,
             )
+            .exclude(profile__display_name__contains="@")
             .exclude(id=self.request.user.id)
             .select_related("profile")
             .order_by("-id")
@@ -178,19 +224,16 @@ class UserSearchView(generics.ListAPIView):
 
 class ProfileDetailView(APIView):
     def get(self, request, user_id):
-        user = get_object_or_404(User.objects.select_related("profile"), id=user_id)
-        relation = Follow.objects.filter(follower=request.user, following=user).first()
-        data = {
-            "id": user.id,
-            "display_name": display_name(user),
-            "avatar_url": avatar_url(user, request),
-            "is_following": bool(
-                relation and relation.status == Follow.Status.ACCEPTED
-            ),
-            "follow_status": relation.status if relation else None,
-            "workout_visibility": user.profile.workout_visibility,
-        }
-        if request.user.id == user.id or accepted_follow(request.user, user):
+        user = social_user_or_404(user_id)
+        data = SocialUserSerializer(
+            user, context=social_context(request, [user.pk])
+        ).data
+        data["workout_visibility"] = user.profile.workout_visibility
+        if request.user.pk == user.pk or (
+            data["is_following"]
+            and user.profile.workout_visibility
+            == UserProfile.WorkoutVisibility.FOLLOWERS
+        ):
             data["stats"] = self.stats(user)
         return Response(data)
 
@@ -208,6 +251,7 @@ class ProfileDetailView(APIView):
             cursor -= timedelta(days=1)
         return {
             "workouts_count": completed.count(),
+            "streak": streak,
             "current_streak": streak,
             "followers_count": Follow.objects.filter(
                 following=user, status=Follow.Status.ACCEPTED
@@ -216,7 +260,7 @@ class ProfileDetailView(APIView):
                 follower=user, status=Follow.Status.ACCEPTED
             ).count(),
             "likes_received": WorkoutLike.objects.filter(
-                workout_day__user=user
+                workout_day__in=completed
             ).count(),
             "tonnage_7d": sum(
                 tonnage(day)
@@ -232,7 +276,7 @@ class ProfileDetailView(APIView):
 class FollowView(APIView):
     @transaction.atomic
     def post(self, request, user_id):
-        target = get_object_or_404(User.objects.select_related("profile"), id=user_id)
+        target = social_user_or_404(user_id)
         if target.id == request.user.id:
             return Response({"detail": "Users cannot follow themselves."}, status=400)
         desired = (
@@ -253,7 +297,7 @@ class FollowView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class FollowListView(generics.ListAPIView):
+class FollowListView(SocialListView):
     serializer_class = SocialUserSerializer
     pagination_class = SocialCursorPagination
     direction = "followers"
@@ -274,7 +318,8 @@ class FollowingListView(FollowListView):
     direction = "following"
 
 
-class FollowRequestListView(generics.ListAPIView):
+class FollowRequestListView(SocialListView):
+    user_id_field = "follower_id"
     serializer_class = FollowSerializer
     pagination_class = SocialCursorPagination
 
@@ -287,18 +332,17 @@ class FollowRequestListView(generics.ListAPIView):
             .order_by("-id")
         )
 
-    def get_serializer_context(self):
-        context = super().get_serializer_context()
-        context["side"] = "follower"
-        return context
-
 
 class FollowRequestActionView(APIView):
     action = "accept"
 
+    @transaction.atomic
     def post(self, request, follow_id):
         follow = get_object_or_404(
-            Follow, id=follow_id, following=request.user, status=Follow.Status.PENDING
+            Follow.objects.select_for_update(),
+            id=follow_id,
+            following=request.user,
+            status=Follow.Status.PENDING,
         )
         if self.action == "reject":
             follow.delete()
@@ -322,6 +366,7 @@ class FeedView(APIView):
         ).values_list("following_id", flat=True)
         queryset = (
             WorkoutDay.objects.filter(
+                user__is_active=True,
                 user_id__in=followed_ids,
                 user__profile__workout_visibility=UserProfile.WorkoutVisibility.FOLLOWERS,
                 status__in=WorkoutDay.FINISHED_STATUSES,
@@ -332,16 +377,16 @@ class FeedView(APIView):
         )
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(queryset, request, view=self)
+        context = social_context(request, (day.user_id for day in page))
         return paginator.get_paginated_response(
-            [workout_card(item, request) for item in page]
+            [workout_card(item, context) for item in page]
         )
 
 
 class WorkoutDetailView(APIView):
     def get(self, request, day_id):
-        return Response(
-            workout_card(visible_workout_or_404(request.user, day_id), request, True)
-        )
+        day = visible_workout_or_404(request.user, day_id)
+        return Response(workout_card(day, social_context(request, [day.user_id]), True))
 
 
 class WorkoutLikeView(APIView):
@@ -380,7 +425,11 @@ class WorkoutCommentListCreateView(APIView):
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(queryset, request, view=self)
         return paginator.get_paginated_response(
-            CommentSerializer(page, many=True, context={"request": request}).data
+            CommentSerializer(
+                page,
+                many=True,
+                context=social_context(request, (c.user_id for c in page)),
+            ).data
         )
 
     def post(self, request, day_id):
@@ -396,7 +445,10 @@ class WorkoutCommentListCreateView(APIView):
             comment=comment,
         )
         return Response(
-            CommentSerializer(comment, context={"request": request}).data, status=201
+            CommentSerializer(
+                comment, context=social_context(request, [request.user.pk])
+            ).data,
+            status=201,
         )
 
 
@@ -423,7 +475,11 @@ class NotificationListView(APIView):
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(queryset, request, view=self)
         response = paginator.get_paginated_response(
-            NotificationSerializer(page, many=True).data
+            NotificationSerializer(
+                page,
+                many=True,
+                context=social_context(request, (n.actor_id for n in page)),
+            ).data
         )
         response.data["unread_count"] = queryset.filter(is_read=False).count()
         return response
@@ -447,7 +503,7 @@ class AvatarView(APIView):
         serializer = AvatarUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         avatar = serializer.validated_data["avatar"]
-        profile = request.user.profile
+        profile = own_profile_or_404(request)
         if profile.avatar:
             profile.avatar.delete(save=False)
         profile.avatar = avatar
@@ -455,7 +511,7 @@ class AvatarView(APIView):
         return Response({"avatar_url": avatar_url(request.user, request)})
 
     def delete(self, request):
-        profile = request.user.profile
+        profile = own_profile_or_404(request)
         if profile.avatar:
             profile.avatar.delete(save=False)
             profile.avatar = None
@@ -465,7 +521,7 @@ class AvatarView(APIView):
 
 class AvatarDetailView(APIView):
     def get(self, request, user_id):
-        user = get_object_or_404(User.objects.select_related("profile"), id=user_id)
+        user = social_user_or_404(user_id)
         if not user.profile.avatar:
             raise Http404
         content_type = (
@@ -477,11 +533,11 @@ class AvatarDetailView(APIView):
 
 class PrivacyView(APIView):
     def get(self, request):
-        return Response(PrivacySerializer(request.user.profile).data)
+        return Response(PrivacySerializer(own_profile_or_404(request)).data)
 
     def patch(self, request):
         serializer = PrivacySerializer(
-            request.user.profile, data=request.data, partial=True
+            own_profile_or_404(request), data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()

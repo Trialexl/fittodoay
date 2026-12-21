@@ -15,9 +15,9 @@ class SocialContractTest {
     @Test fun feedParserKeepsSnakeCaseWorkoutAndAuthorFields() {
         val response = JSONObject("""{
           "results":[{
-            "id":91,"created_at":"2026-12-11T18:20:00Z","program_name":"Сила","day_name":"Грудь",
+            "id":91,"date":"2026-12-11","program_name":"Сила","day_name":"Грудь",
             "muscles":["Грудь","Трицепс"],"set_count":7,"tonnage":1420.5,"like_count":3,"comment_count":2,
-            "is_liked":true,"user":{"id":4,"display_name":"Иван","avatar_url":"/api/social/avatar/4/"}
+            "liked_by_me":true,"owner":{"id":4,"display_name":"Иван","avatar_url":"/api/social/avatar/4/"}
           }],"next":null
         }""")
         val item = parseSocialFeed(response).single()
@@ -35,13 +35,13 @@ class SocialContractTest {
     @Test fun followStateMapsToOnlineActionsWithoutInventingASecondQueue() {
         assertEquals(42, socialUserId(obj("id" to 9, "user" to obj("id" to 42))))
         assertEquals(SocialFollowAction.FOLLOW, socialFollowAction(obj("is_following" to false, "follow_request_pending" to false)))
-        assertEquals(SocialFollowAction.PENDING, socialFollowAction(obj("is_following" to false, "follow_request_pending" to true)))
+        assertEquals(SocialFollowAction.PENDING, socialFollowAction(obj("is_following" to false, "follow_status" to "pending")))
         assertEquals(SocialFollowAction.UNFOLLOW, socialFollowAction(obj("is_following" to true, "follow_request_pending" to false)))
     }
 
     @Test fun likeResultAndFlatCommentsPreserveServerPermissions() {
-        val updated = applySocialLike(obj("id" to 9, "is_liked" to false, "like_count" to 4), liked = true)
-        assertTrue(updated.getBoolean("is_liked"))
+        val updated = applySocialLike(obj("id" to 9, "liked_by_me" to false, "like_count" to 4), liked = true)
+        assertTrue(updated.getBoolean("liked_by_me"))
         assertEquals(5, updated.getInt("like_count"))
         assertEquals(4, applySocialLike(updated, liked = false).getInt("like_count"))
 
@@ -68,5 +68,58 @@ class SocialContractTest {
         assertEquals("image/webp", validateSocialAvatar("photo.webp", "application/octet-stream", 12))
         try { validateSocialAvatar("photo.gif", "image/gif", 12); fail("GIF must be rejected") } catch (_: IllegalArgumentException) { }
         try { validateSocialAvatar("photo.png", "image/png", 5L * 1024 * 1024 + 1); fail("Oversize avatar must be rejected") } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun profileNeverExposesLegacyEmailOrUsesProfilePkAsAccount() {
+        assertEquals("Пользователь", parseSocialUser(obj("display_name" to "abc@example.org")).displayName)
+        assertEquals("fit_7", parseSocialUser(obj("nickname" to "fit_7")).nickname)
+        assertEquals(7, socialAccountId(obj("user_id" to 7, "id" to 15)))
+        assertNull(socialAccountId(obj("id" to 15)))
+        assertNull(socialStats(JSONObject()))
+        assertEquals(listOf(8,2,1,6), socialStats(JSONObject("""{"stats":{"workouts_count":8,"followers_count":2,"following_count":1,"likes_received":6}}""")))
+    }
+
+    @Test fun privacyOnlySendsCommunityFields() {
+        val settings = socialPrivacyPayload("nobody", "approval", " Лена ", " fit_1 ")
+        assertEquals(4, settings.length())
+        assertEquals("Лена", settings.getString("display_name"))
+        assertEquals("fit_1", settings.getString("nickname"))
+        assertEquals("approval", settings.getString("follow_policy"))
+        for (invalid in listOf("ab", "кот", "x.y", "a".repeat(31))) assertFalse(validNickname(invalid))
+        assertTrue(validNickname(""))
+        assertThrows(IllegalArgumentException::class.java) { socialPrivacyPayload("public") }
+        assertThrows(IllegalArgumentException::class.java) { socialPrivacyPayload("followers", "private") }
+    }
+
+    @Test fun detailsUseActualSetsAndDateNotCreationTime() {
+        val today = java.time.LocalDate.parse("2026-01-01")
+        assertEquals("Сегодня", socialDate("2026-01-01", today))
+        assertEquals("Вчера", socialDate("2025-12-31", today))
+        val row = JSONObject("""{"date":"2025-12-31","completion_percent":75,"exercise_count":2,"sets":[
+          {"exercise_name":"Жим","set_index":2,"actual_weight":22.5,"actual_reps":10,"actual_time":null},
+          {"exercise_name":"Планка","set_index":1,"actual_time":60,"actual_reps":null}]}""")
+        val card = parseSocialFeed(JSONArray().put(row)).single()
+        assertEquals(2, card.exerciseCount); assertEquals(75, card.completion)
+        assertEquals("2025-12-31", card.createdAt)
+        assertEquals(listOf("2. 22,5 кг × 10", "1. 60 с"), socialSets(row).values.flatten())
+    }
+
+    @Test fun nextIsRestrictedToSameEndpointAndRowsDeduplicate() {
+        val path = "/api/social/feed/"
+        val page = socialPage(path, JSONObject("""{"results":[{"id":2},{"id":1}],"next":"https://server/api/social/feed/?cursor=abc%3D"}"""), listOf(obj("id" to 2)))
+        assertEquals(listOf(2,1), page.rows.map { it.getInt("id") })
+        assertEquals("/api/social/feed/?cursor=abc%3D", page.next)
+        assertNull(socialPage(path, obj("next" to "https://server/api/profile/?cursor=a")).next)
+    }
+
+    @Test fun notificationsNavigateAndFollowUsesReturnedStatus() {
+        assertTrue(socialReadAll().getBoolean("all"))
+        assertEquals("requests", socialDestination(obj("kind" to "follow_request")))
+        assertEquals("workout:8", socialDestination(obj("workout_day_id" to 8)))
+        assertEquals("profile:5", socialDestination(obj("actor" to obj("id" to 5))))
+        val pending = socialRelation(obj("id" to 4), "pending")
+        assertEquals(SocialFollowAction.PENDING, socialFollowAction(pending))
+        assertEquals(SocialFollowAction.UNFOLLOW, socialFollowAction(socialRelation(pending, "accepted")))
+        assertEquals(SocialFollowAction.FOLLOW, socialFollowAction(socialRelation(pending, null)))
     }
 }

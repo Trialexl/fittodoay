@@ -169,17 +169,20 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var messages by mutableStateOf<List<JSONObject>>(emptyList())
     var chatThreads by mutableStateOf<List<JSONObject>>(emptyList())
     var chatReferences by mutableStateOf<List<JSONObject>>(emptyList())
-    var socialFeed by mutableStateOf<List<JSONObject>>(emptyList()); private set
-    var socialPeople by mutableStateOf<List<JSONObject>>(emptyList()); private set
-    var socialFollowers by mutableStateOf<List<JSONObject>>(emptyList()); private set
-    var socialFollowing by mutableStateOf<List<JSONObject>>(emptyList()); private set
-    var socialRequests by mutableStateOf<List<JSONObject>>(emptyList()); private set
-    var socialNotifications by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    private val socialPages = mutableStateMapOf<String, SocialPage>()
+    fun socialList(key: String) = socialPages[key] ?: SocialPage()
+    var socialQuery by mutableStateOf(""); private set
+    var socialFriend by mutableStateOf<JSONObject?>(null); private set
     var socialUnreadCount by mutableIntStateOf(0); private set
     var socialProfile by mutableStateOf(JSONObject()); private set
     var socialPrivacy by mutableStateOf(JSONObject()); private set
     var socialWorkout by mutableStateOf<JSONObject?>(null); private set
-    var socialComments by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    val socialDrafts = mutableStateMapOf<Int, String>()
+    private var socialRevision = 0L
+    private var searchRevision = 0L
+    private var searchJob: Job? = null
+    var socialSearching by mutableStateOf(false); private set
+    var avatarRevision by mutableStateOf(0L); private set
     private var reviewStart: Int? = null
     private var reviewDate: String? = null
     private var reviewDraft = ""
@@ -264,7 +267,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     }
     var techniqueSelection by mutableStateOf<UploadFile?>(null)
     private fun discardSelection() { techniqueSelection?.file?.delete(); techniqueSelection = null }
-    override fun onCleared() { discardSelection(); refreshJob?.cancel(); repositoryJob?.cancel(); workoutSyncJob?.cancel(); draftJob?.cancel(); archiveJob?.cancel(); flushDrafts(); connectivity.unregisterNetworkCallback(networkCallback); audio.release(); super.onCleared() }
+    override fun onCleared() { searchJob?.cancel(); discardSelection(); refreshJob?.cancel(); repositoryJob?.cancel(); workoutSyncJob?.cancel(); draftJob?.cancel(); archiveJob?.cancel(); flushDrafts(); connectivity.unregisterNetworkCallback(networkCallback); audio.release(); super.onCleared() }
 
     fun run(area: String = screen.name, block: suspend () -> Unit) {
         if (operations.containsKey(area)) return
@@ -297,6 +300,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         val result = api.call("/api/auth/${if (registration == null) "login" else "register"}/", "POST", body) as JSONObject
         val newToken = result.getString("token")
         session.write(newToken); token = newToken; audio.accountChanged()
+        result.optJSONObject("user")?.optInt("id")?.takeIf { it > 0 }?.let {
+            writeLocal("local:social-account", obj("user_id" to it))
+        }
         authPasswordDraft = ""
         bindRepository()
         restoreLocalData()
@@ -319,8 +325,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         catalog = emptyList(); customExercises = emptyList(); catalogFacets = JSONObject(); recommendations = emptyList()
         reviewDraft = ""; reviewDate = null; reviewStart = null; chatMode = "program_edit"
         messages = emptyList(); chatThreads = emptyList(); chatReferences = emptyList(); threadId = null; chatProgram = null; preview = null
-        socialFeed = emptyList(); socialPeople = emptyList(); socialFollowers = emptyList(); socialFollowing = emptyList(); socialRequests = emptyList()
-        socialNotifications = emptyList(); socialUnreadCount = 0; socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; socialComments = emptyList()
+        searchJob?.cancel(); socialSearching = false; socialQuery = ""; searchRevision++; socialRevision++
+        socialPages.clear(); socialDrafts.clear(); socialFriend = null; socialUnreadCount = 0
+        socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; avatarRevision = 0
         profile = JSONObject(); preferences = JSONObject(); tracks = emptyList(); reviews = emptyList()
         days = emptyList(); weights = emptyList(); exerciseStats = emptyList(); trends = JSONObject()
         restUntil = 0; executionUntil = 0; executionDone = null; audio.accountChanged()
@@ -414,75 +421,167 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     private fun requireSocialOnline() = require(isOnline()) { "Сообщество доступно только при подключении к интернету." }
     val socialOnline get() = isOnline()
     fun socialAvatarUrl(path: String): String = if (path.startsWith("https://")) path else baseUrl.trimEnd('/') + "/" + path.trimStart('/')
+    private suspend fun socialGet(path: String) = api.call(path, useLocalFallback = false) as JSONObject
+    fun socialBusy(key: String) = operations.containsKey("social-$key")
+
     fun searchSocialPeople(query: String) {
+        socialQuery = query
+        val revision = ++searchRevision
+        searchJob?.cancel()
+        socialPages.remove("search")
         val path = socialUserSearchPath(query)
-        if (path == null) { socialPeople = emptyList(); return }
-        run("social-search") { requireSocialOnline(); socialPeople = api.call(path, useLocalFallback = false).rows() }
-    }
-    fun loadSocialConnections() = run("social-connections") {
-        requireSocialOnline()
-        coroutineScope {
-            val followers = async { api.call("/api/social/followers/", useLocalFallback = false).rows() }
-            val following = async { api.call("/api/social/following/", useLocalFallback = false).rows() }
-            val requests = async { api.call("/api/social/follow-requests/", useLocalFallback = false).rows() }
-            socialFollowers = followers.await(); socialFollowing = following.await(); socialRequests = requests.await()
+        socialSearching = path != null
+        if (path == null) return
+        searchJob = viewModelScope.launch {
+            try {
+                delay(350)
+                val result = socialGet(path)
+                if (revision == searchRevision) socialPages["search"] = socialPage(path, result)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (revision == searchRevision) {
+                    if (e is ApiException && e.status == 401) logout()
+                    else error = e.message ?: "Не удалось выполнить поиск"
+                }
+            } finally { if (revision == searchRevision) socialSearching = false }
         }
     }
+
+    fun loadSocialList(key: String, more: Boolean = false) = run("social-page-$key") {
+        requireSocialOnline()
+        val before = socialPages[key]
+        val path = if (more) before?.next ?: return@run else when (key) {
+            "followers", "following", "follow-requests", "feed", "notifications" -> "/api/social/$key/"
+            else -> return@run
+        }
+        val result = socialGet(path)
+        if (socialPages[key] !== before) return@run
+        socialPages[key] = socialPage(path, result, if (more) before?.rows.orEmpty() else emptyList())
+        if (key == "notifications") socialUnreadCount = result.optInt("unread_count")
+    }
+
+    private fun updateSocialRows(key: String, transform: (List<JSONObject>) -> List<JSONObject>) {
+        val page = socialPages[key] ?: return
+        socialPages[key] = page.copy(rows = transform(page.rows))
+    }
+
+    fun openSocialFriend(id: Int) = run("social-friend") {
+        requireSocialOnline()
+        if (id > 0) socialFriend = socialGet("/api/social/profile/$id/")
+    }
+    fun closeSocialFriend() { socialFriend = null }
+
     fun setSocialFollow(user: JSONObject, follow: Boolean) = run("social-follow-${socialUserId(user)}") {
         requireSocialOnline()
         val id = socialUserId(user)
+        require(id > 0 && id != socialProfile.optInt("id"))
         val result = api.call("/api/social/users/$id/follow/", if (follow) "POST" else "DELETE") as JSONObject
-        fun update(rows: List<JSONObject>) = rows.map { if (socialUserId(it) == id) JSONObject(it.toString()).apply {
-            put("is_following", result.optBoolean("is_following", follow && !result.optBoolean("follow_request_pending")))
-            put("follow_request_pending", result.optBoolean("follow_request_pending", follow && !result.optBoolean("is_following")))
-        } else it }
-        socialPeople = update(socialPeople); socialFollowers = update(socialFollowers); socialFollowing = update(socialFollowing)
+        val status = if (follow) result.getString("status") else null
+        socialRevision++
+        val related = socialRelation(user, status)
+        for (key in listOf("search", "followers", "following")) updateSocialRows(key) { rows ->
+            rows.mapNotNull { row -> when {
+                row.optInt("id") != id -> row
+                key == "following" && status != "accepted" -> null
+                else -> socialRelation(row, status)
+            } }
+        }
+        if (socialFriend?.optInt("id") == id) {
+            socialFriend = socialRelation(socialFriend!!, status).apply { if (!follow) remove("stats") }
+        }
+        if (status == "accepted") {
+            updateSocialRows("following") { (listOf(related) + it).distinctBy { row -> row.optInt("id") } }
+            loadSocialList("feed")
+        } else if (!follow) {
+            updateSocialRows("feed") { rows -> rows.filterNot { it.optJSONObject("owner")?.optInt("id") == id } }
+            if (socialWorkout?.optJSONObject("owner")?.optInt("id") == id) closeSocialWorkout()
+        }
+        if (socialFriend?.optInt("id") == id) {
+            val fresh = socialGet("/api/social/profile/$id/")
+            if (socialFriend?.optInt("id") == id) socialFriend = fresh
+        }
+        refreshSocialStats()
     }
+
+    private suspend fun refreshSocialStats() {
+        val id = socialProfile.optInt("id")
+        if (id > 0) {
+            val fresh = socialGet("/api/social/profile/$id/")
+            socialProfile = JSONObject(socialProfile.toString()).put("stats", fresh.optJSONObject("stats"))
+        }
+    }
+
     fun resolveSocialRequest(requestId: Int, accept: Boolean) = run("social-request-$requestId") {
-        requireSocialOnline(); api.call("/api/social/follow-requests/$requestId/${if (accept) "accept" else "reject"}/", "POST")
-        socialRequests = socialRequests.filterNot { it.optInt("id") == requestId }
-        if (accept) loadSocialConnections()
+        requireSocialOnline()
+        api.call("/api/social/follow-requests/$requestId/${if (accept) "accept" else "reject"}/", "POST")
+        updateSocialRows("follow-requests") { rows -> rows.filterNot { it.optInt("id") == requestId } }
+        if (accept) {
+            loadSocialList("followers")
+            refreshSocialStats()
+        }
     }
+
     fun openSocialWorkout(id: Int) = run("social-detail") {
         requireSocialOnline()
+        val path = "/api/social/workouts/$id/"
         coroutineScope {
-            val workout = async { api.call("/api/social/workouts/$id/", useLocalFallback = false) as JSONObject }
-            val comments = async { api.call("/api/social/workouts/$id/comments/", useLocalFallback = false).rows() }
-            socialWorkout = workout.await(); socialComments = comments.await()
+            val workout = async { socialGet(path) }
+            val comments = async { socialGet(path + "comments/") }
+            val detail = workout.await()
+            socialPages["comments"] = socialPage(path + "comments/", comments.await())
+            socialWorkout = detail
+            updateSocialRows("feed") { rows -> rows.map { if (it.optInt("id") == id) detail else it } }
         }
     }
-    fun closeSocialWorkout() { socialWorkout = null; socialComments = emptyList() }
+    fun closeSocialWorkout() { socialWorkout = null; socialPages.remove("comments") }
+
+    private fun changeWorkout(id: Int, transform: (JSONObject) -> JSONObject) {
+        socialRevision++
+        updateSocialRows("feed") { rows -> rows.map { if (it.optInt("id") == id) transform(it) else it } }
+        socialWorkout?.takeIf { it.optInt("id") == id }?.let { socialWorkout = transform(it) }
+    }
     fun toggleSocialLike(item: JSONObject) = run("social-like-${item.optInt("id")}") {
         requireSocialOnline()
-        val id = item.getInt("id"); val liked = !item.optBoolean("is_liked")
+        val id = item.getInt("id")
+        val liked = !item.optBoolean("liked_by_me")
         val result = api.call("/api/social/workouts/$id/like/", if (liked) "POST" else "DELETE") as JSONObject
-        val replacement = JSONObject(item.toString()).apply {
-            put("is_liked", result.optBoolean("is_liked", liked))
-            put("like_count", result.optInt("like_count", applySocialLike(item, liked).optInt("like_count")))
-        }
-        socialFeed = socialFeed.map { if (it.optInt("id") == id) replacement else it }
-        if (socialWorkout?.optInt("id") == id) socialWorkout = JSONObject(socialWorkout.toString()).apply {
-            put("is_liked", replacement.optBoolean("is_liked")); put("like_count", replacement.optInt("like_count"))
-        }
+        changeWorkout(id) { applySocialLike(it, result.optBoolean("liked", liked)).apply {
+            if (result.has("like_count")) put("like_count", result.getInt("like_count"))
+        } }
+    }
+    private fun changeCommentCount(id: Int, delta: Int) = changeWorkout(id) {
+        JSONObject(it.toString()).put("comment_count", (it.optInt("comment_count") + delta).coerceAtLeast(0))
     }
     fun addSocialComment(workoutId: Int, text: String) = run("social-comment") {
-        requireSocialOnline(); require(text.trim().isNotEmpty()) { "Введите комментарий" }
+        requireSocialOnline(); require(text.isNotBlank()) { "Введите комментарий" }
         val created = api.call("/api/social/workouts/$workoutId/comments/", "POST", obj("text" to text.trim())) as JSONObject
-        socialComments = socialComments + created
-        socialFeed = socialFeed.map { if (it.optInt("id") == workoutId) JSONObject(it.toString()).put("comment_count", it.optInt("comment_count") + 1) else it }
+        if (socialDrafts[workoutId] == text) socialDrafts.remove(workoutId)
+        if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { it + created }
+        changeCommentCount(workoutId, 1)
     }
     fun deleteSocialComment(commentId: Int, workoutId: Int) = run("social-comment-$commentId") {
-        requireSocialOnline(); api.call("/api/social/comments/$commentId/", "DELETE")
-        socialComments = socialComments.filterNot { it.optInt("id") == commentId }
-        socialFeed = socialFeed.map { if (it.optInt("id") == workoutId) JSONObject(it.toString()).put("comment_count", (it.optInt("comment_count") - 1).coerceAtLeast(0)) else it }
+        requireSocialOnline()
+        require(socialList("comments").rows.any { it.optInt("id") == commentId && it.optBoolean("can_delete") })
+        api.call("/api/social/comments/$commentId/", "DELETE")
+        if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { rows -> rows.filterNot { it.optInt("id") == commentId } }
+        changeCommentCount(workoutId, -1)
     }
     fun markSocialNotificationsRead() = run("social-notifications") {
-        requireSocialOnline(); api.call("/api/social/notifications/read/", "POST")
-        socialNotifications = socialNotifications.map { JSONObject(it.toString()).put("is_read", true) }; socialUnreadCount = 0
+        requireSocialOnline()
+        val result = api.call("/api/social/notifications/read/", "POST", socialReadAll()) as JSONObject
+        socialRevision++
+        updateSocialRows("notifications") { rows -> rows.map { JSONObject(it.toString()).put("is_read", true) } }
+        socialUnreadCount = result.optInt("unread_count")
     }
-    fun updateSocialPrivacy(visibility: String) = run("social-privacy") {
-        requireSocialOnline(); socialPrivacy = api.call("/api/social/privacy/", "PATCH", socialPrivacyPayload(visibility)) as JSONObject
-        notice = "Приватность обновлена"
+    fun updateSocialPrivacy(payload: JSONObject) = run("social-privacy") {
+        requireSocialOnline()
+        socialPrivacy = api.call("/api/social/privacy/", "PATCH", payload) as JSONObject
+        socialRevision++
+        socialProfile = JSONObject(socialProfile.toString()).apply {
+            put("display_name", socialPrivacy.text("display_name"))
+            put("nickname", socialPrivacy.opt("nickname"))
+        }
+        notice = "Профиль обновлён"
     }
     fun uploadSocialAvatar(upload: UploadFile, onDone: () -> Unit = {}) = run("social-avatar") {
         try {
@@ -491,11 +590,13 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
             socialProfile = JSONObject(socialProfile.toString()).apply {
                 val url = result.text("avatar_url").ifBlank { result.text("url") }; if (url.isNotBlank()) put("avatar_url", url)
             }
+            socialRevision++; avatarRevision = System.currentTimeMillis()
             onDone(); notice = "Аватар обновлён"
         } finally { upload.file.delete() }
     }
     fun deleteSocialAvatar() = run("social-avatar") {
         requireSocialOnline(); api.call("/api/social/avatar/", "DELETE")
+        socialRevision++; avatarRevision = 0
         socialProfile = JSONObject(socialProfile.toString()).put("avatar_url", JSONObject.NULL); notice = "Аватар удалён"
     }
     private suspend fun load(target: Screen = screen, requestedDate: String = date, generation: Long = refreshGeneration) {
@@ -551,21 +652,29 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
             }
             Screen.Technique -> { val received = api.all("/api/technique-reviews/").rows(); if (applies()) reviews = received }
             Screen.Social -> {
-                require(isOnline()) { "Сообщество доступно только при подключении к интернету." }
-                val result = coroutineScope {
-                    val feed = async { api.call("/api/social/feed/", useLocalFallback = false).rows() }
-                    val notes = async { api.call("/api/social/notifications/", useLocalFallback = false) }
-                    val accountProfile = async { api.call("/api/profile/", useLocalFallback = false) as JSONObject }
-                    val privacy = async { api.call("/api/social/privacy/", useLocalFallback = false) as JSONObject }
-                    val baseProfile = accountProfile.await()
-                    val userId = baseProfile.optInt("user_id", baseProfile.optInt("id"))
-                    val communityProfile = if (userId > 0) api.call("/api/social/profile/$userId/", useLocalFallback = false) as JSONObject else baseProfile
-                    listOf(feed.await(), notes.await(), communityProfile, privacy.await())
-                }
-                if (applies()) {
-                    @Suppress("UNCHECKED_CAST") socialFeed = result[0] as List<JSONObject>
-                    val notes = result[1]; socialNotifications = notes.rows(); socialUnreadCount = parseSocialNotifications(notes).unreadCount
-                    socialProfile = result[2] as JSONObject; socialPrivacy = result[3] as JSONObject
+                requireSocialOnline()
+                val revision = socialRevision
+                coroutineScope {
+                    val feed = async { socialGet("/api/social/feed/") }
+                    val notes = async { socialGet("/api/social/notifications/") }
+                    val settings = async { socialGet("/api/social/privacy/") }
+                    val accountProfile = async { socialGet("/api/profile/") }
+                    val firstPage = feed.await()
+                    if (applies() && revision == socialRevision) socialPages["feed"] = socialPage("/api/social/feed/", firstPage)
+                    val alerts = notes.await()
+                    if (applies() && revision == socialRevision) {
+                        socialPages["notifications"] = socialPage("/api/social/notifications/", alerts)
+                        socialUnreadCount = parseSocialNotifications(alerts).unreadCount
+                    }
+                    val privacy = settings.await()
+                    val base = accountProfile.await()
+                    val id = socialAccountId(base) ?: (readLocal("local:social-account") as? JSONObject)?.let(::socialAccountId)
+                    val own = if (id != null) socialGet("/api/social/profile/$id/") else
+                        JSONObject(privacy.toString()).put("avatar_url", base.opt("avatar_url"))
+                    if (applies() && revision == socialRevision) {
+                        socialProfile = own
+                        socialPrivacy = privacy
+                    }
                 }
             }
             Screen.Assistant -> {
