@@ -255,7 +255,7 @@
   [data-design="v2"] .modern-topbar { height: 64px; padding-inline: 20px; }
   [data-design="v2"] .modern-topbar-actions > .modern-avatar { display: none; }
   [data-design="v2"] .app-content { padding-top: 90px; padding-bottom: calc(208px + env(safe-area-inset-bottom)); }
-  [data-design="v2"] .modern-bottom-nav { position: fixed; inset: auto 0 0; z-index: 35; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: rgb(var(--color-surface) / .98); border-top: 1px solid rgb(var(--color-border)); padding: 7px 8px calc(8px + env(safe-area-inset-bottom)); }
+  [data-design="v2"] .modern-bottom-nav { position: fixed; inset: auto 0 0; z-index: 35; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: rgb(var(--color-surface) / .98); border-top: 1px solid rgb(var(--color-border)); padding: 7px 8px calc(8px + env(safe-area-inset-bottom)); }
   [data-design="v2"] .modern-bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; font-size: 9px; color: rgb(var(--color-text-muted)); padding: 3px 0; }
   [data-design="v2"] .modern-bottom-nav a > span:first-child { display: grid; place-items: center; width: 45px; height: 27px; border-radius: 9px; }
   [data-design="v2"] .modern-bottom-nav svg { width: 21px; height: 21px; }

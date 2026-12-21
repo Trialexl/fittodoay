@@ -160,27 +160,9 @@ type ApplyActionsResponse = {
   applied: Array<Record<string, any>>;
 };
 
-export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
-  const router = useRouter();
+function useProgramChat(refreshFolders: () => Promise<unknown>) {
   const { token } = useAuth();
   const { mutate: refreshCache } = useSWRConfig();
-  const { designVersion } = useTheme();
-  const modern = designVersion === "v2";
-  const [selectedFolderId, setSelectedFolderId] = useState<number | undefined>(initialFocus?.folderId);
-  const {
-    data: folders,
-    isLoading,
-    mutate: refreshFolders,
-  } = useSWR(token ? ["/api/programs/folders/", token] : null, ([, auth]) =>
-    apiFetch<Folder[]>("/api/programs/folders/", { token: auth as string }),
-  );
-  const [expandedFolders, setExpandedFolders] = useState<Record<number, boolean>>({});
-  const [expandedTemplates, setExpandedTemplates] = useState<Record<number, boolean>>({});
-  const [programModal, setProgramModal] = useState<ProgramModalState>(null);
-  const [templateModal, setTemplateModal] = useState<TemplateEditorState>(null);
-  const [exerciseModal, setExerciseModal] = useState<TemplateExerciseModalState>(null);
-  const [initialHandled, setInitialHandled] = useState(false);
-  const [reordering, setReordering] = useState<{ templateId: number | null }>({ templateId: null });
   const [chatState, setChatState] = useState<{ open: boolean; folder?: Folder; threadId?: number }>({
     open: false,
   });
@@ -257,60 +239,8 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
     if (!chatState.open) return;
     scrollChatToBottom();
   }, [chatMessages, chatState.open, chatLoading, scrollChatToBottom]);
-
-  const reorderExercises = async (templateId: number, exerciseIds: number[]) => {
-    if (!token) return;
-    setReordering({ templateId });
-    try {
-      await apiFetch(`/api/programs/template-exercises/reorder/`, {
-        method: "POST",
-        body: JSON.stringify({ template: templateId, order: exerciseIds }),
-        token,
-      });
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setReordering({ templateId: null });
-      refreshFolders();
-    }
-  };
-  const focus = initialFocus ?? {};
-  const { folderId, templateId, templateName, exerciseId } = focus;
-
-  const toggleFolder = (id: number) =>
-    setExpandedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
-  const toggleTemplate = (id: number) =>
-    setExpandedTemplates((prev) => ({ ...prev, [id]: !(prev[id] ?? modern) }));
-
-  useEffect(() => {
-    if (initialHandled) return;
-    if (exerciseId && templateId) {
-      setExerciseModal({
-        mode: "edit",
-        templateId,
-        templateName: templateName ?? "Шаблон",
-        exerciseId,
-        refresh: () => refreshFolders(),
-      });
-      setInitialHandled(true);
-      return;
-    }
-    if (templateId) {
-      setTemplateModal({ mode: "edit", templateId, refresh: () => refreshFolders() });
-      setInitialHandled(true);
-      return;
-    }
-    if (folderId && folders) {
-      const folder = folders.find((item) => item.id === folderId);
-      if (folder) {
-        setProgramModal({ mode: "edit", folder });
-        setInitialHandled(true);
-      }
-    }
-  }, [exerciseId, templateId, templateName, folderId, folders, initialHandled, refreshFolders]);
-
   const openChatForFolder = async (folder: Folder) => {
-    if (!token) return;
+    if (!token || chatLoading || applying || cancelling) return;
     setChatError(null);
     setChatLoading(true);
     scrollChatToBottom();
@@ -322,12 +252,11 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
       });
       setChatState({ open: true, folder, threadId: thread.id });
       setChatInput("");
-      await refreshChat();
       scrollChatToBottom();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Не удалось открыть чат";
       setChatError(humanizeChatError(message));
-      setChatState((prev) => ({ ...prev, open: true, folder }));
+      setChatState({ open: true, folder });
     } finally {
       setChatLoading(false);
     }
@@ -415,6 +344,225 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
     }
   };
 
+  const footer = (
+    latestPendingProposal ? (
+      <div className="w-full">
+        <Button
+          variant="secondary"
+          onClick={applyChatActions}
+          disabled={applying || cancelling}
+          loading={applying}
+          className="w-full justify-center text-base sm:w-auto"
+        >
+          Применить изменения
+        </Button>
+      </div>
+    ) : undefined
+  );
+  const body = (
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        ref={chatScrollRef}
+        className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 dark:border-slate-700 dark:from-slate-900/80 dark:to-slate-950/80"
+      >
+        {chatMessages?.length ? (
+          chatMessages.map((msg) => (
+            <div
+              key={msg.id}
+              className="mb-3 rounded-xl border border-slate-200/70 bg-white/80 p-2.5 shadow-[0_1px_8px_rgba(15,23,42,0.05)] transition-transform duration-200 ease-out dark:border-slate-700 dark:bg-slate-800/80"
+            >
+              <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                {msg.role === "assistant" ? "Ассистент" : "Вы"}
+              </p>
+              <ExerciseMentionText
+                message={{ role: msg.role, content: msg.content, actions: msg.actions }}
+                references={chatExerciseReferences}
+                onExerciseClick={openExerciseInfo}
+                className="text-slate-800 dark:text-slate-100"
+              />
+              {msg.actions && Array.isArray(msg.actions) && msg.actions.length > 0 && (
+                <ul className="mt-1 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                  {msg.actions.map((action: any, index: number) => (
+                    <li key={index} className="rounded bg-white px-2 py-1 shadow-sm dark:bg-slate-700/60">
+                      <ExerciseMentionText
+                        message={{
+                          role: "assistant",
+                          content: describeSimpleAgentAction(action),
+                        }}
+                        references={chatExerciseReferences}
+                        onExerciseClick={openExerciseInfo}
+                        className="text-xs text-slate-600 dark:text-slate-300"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {msg.role === "assistant" && msg.proposal_status && msg.proposal_status !== "none" && (
+                <p className={clsx("mt-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium", getProposalStatusMeta(msg.proposal_status).className)}>
+                  {getProposalStatusMeta(msg.proposal_status).icon}
+                  {getProposalStatusMeta(msg.proposal_status).label}
+                </p>
+              )}
+            </div>
+          ))
+        ) : (
+          <p className="text-sm text-slate-500 dark:text-slate-400">Напишите, что хотите поменять в программе.</p>
+        )}
+      </div>
+      <div className="sticky bottom-0 mt-3 border-t border-slate-200/80 bg-white/95 pt-2 backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
+        {chatNotice && <p role="status" className="mb-2 text-sm text-slate-600">{chatNotice}</p>}
+        {chatError && <p role="alert" className="mb-2 text-sm text-red-500">{chatError}</p>}
+        {latestPendingProposal && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-500/40 dark:bg-amber-500/10">
+            <p className="text-xs text-amber-700 dark:text-amber-300">Есть неподтвержденные изменения.</p>
+            <button
+              type="button"
+              onClick={cancelChatActions}
+              disabled={applying || cancelling}
+              className="text-xs font-medium text-amber-800 underline-offset-2 transition hover:underline disabled:opacity-50 dark:text-amber-200"
+            >
+              {cancelling ? "Отмена..." : "Отменить"}
+            </button>
+          </div>
+        )}
+        <div className="relative">
+          <textarea
+            value={chatInput}
+            onChange={(event) => setChatInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              event.preventDefault();
+              if (chatLoading || !chatInput.trim()) return;
+              void sendChatMessage();
+            }}
+            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 pr-14 text-base text-slate-800 outline-none ring-primary/40 transition placeholder:text-slate-400 focus:ring sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+            placeholder="Например: хочу заменить жим лежа на отжимания и уменьшить вес в среду"
+          />
+          <button
+            type="button"
+            aria-label="Отправить сообщение"
+            title="Отправить"
+            onClick={() => void sendChatMessage()}
+            disabled={chatLoading || !chatInput.trim()}
+            className="absolute bottom-2 right-2 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-white shadow-sm transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {chatLoading ? "…" : <SendIcon />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+  const info = (
+    <ExerciseInfoModal
+      exercise={infoExercise}
+      onClose={() => setInfoExercise(null)}
+    />
+  );
+  return { chatState, openChatForFolder, close: () => setChatState({ open: false }),
+    busy: chatLoading || applying || cancelling, body, footer, info };
+}
+
+export function AssistantChat() {
+  const { token } = useAuth();
+  const { data: folders, error, mutate } = useSWR(token ? ["/api/programs/folders/", token] : null,
+    ([, auth]) => apiFetch<Folder[]>("/api/programs/folders/", { token: auth as string }));
+  const chat = useProgramChat(mutate);
+  if (error) return <p role="alert">Не удалось загрузить программы.</p>;
+  if (!folders) return <p>Загружаем программы…</p>;
+  return (
+    <section className="ui-surface space-y-3 rounded-3xl border border-slate-200 bg-white p-4">
+      <h1 className="text-xl font-bold">Чат по программе</h1>
+      {!folders.length && <p>Сначала создайте программу во вкладке «Создать программу».</p>}
+      <div className="flex flex-wrap gap-2">
+        {folders.map((folder) => (
+          <Button key={folder.id} variant="secondary" aria-pressed={chat.chatState.folder?.id === folder.id}
+            className="max-w-full break-words aria-pressed:bg-primary/10 aria-pressed:text-primary"
+            disabled={chat.busy}
+            onClick={() => { if (folder.id !== chat.chatState.folder?.id || !chat.chatState.threadId) void chat.openChatForFolder(folder); }}>
+            {folder.name}
+          </Button>
+        ))}
+      </div>
+      {chat.chatState.open && <div className="h-[55dvh]">{chat.body}</div>}
+      {chat.footer}
+      {chat.info}
+    </section>
+  );
+}
+
+export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
+  const router = useRouter();
+  const { token } = useAuth();
+  const { designVersion } = useTheme();
+  const modern = designVersion === "v2";
+  const [selectedFolderId, setSelectedFolderId] = useState<number | undefined>(initialFocus?.folderId);
+  const {
+    data: folders,
+    isLoading,
+    mutate: refreshFolders,
+  } = useSWR(token ? ["/api/programs/folders/", token] : null, ([, auth]) =>
+    apiFetch<Folder[]>("/api/programs/folders/", { token: auth as string }),
+  );
+  const [expandedFolders, setExpandedFolders] = useState<Record<number, boolean>>({});
+  const [expandedTemplates, setExpandedTemplates] = useState<Record<number, boolean>>({});
+  const [programModal, setProgramModal] = useState<ProgramModalState>(null);
+  const [templateModal, setTemplateModal] = useState<TemplateEditorState>(null);
+  const [exerciseModal, setExerciseModal] = useState<TemplateExerciseModalState>(null);
+  const [initialHandled, setInitialHandled] = useState(false);
+  const [reordering, setReordering] = useState<{ templateId: number | null }>({ templateId: null });
+  const chat = useProgramChat(refreshFolders);
+
+  const reorderExercises = async (templateId: number, exerciseIds: number[]) => {
+    if (!token) return;
+    setReordering({ templateId });
+    try {
+      await apiFetch(`/api/programs/template-exercises/reorder/`, {
+        method: "POST",
+        body: JSON.stringify({ template: templateId, order: exerciseIds }),
+        token,
+      });
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setReordering({ templateId: null });
+      refreshFolders();
+    }
+  };
+  const focus = initialFocus ?? {};
+  const { folderId, templateId, templateName, exerciseId } = focus;
+
+  const toggleFolder = (id: number) =>
+    setExpandedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleTemplate = (id: number) =>
+    setExpandedTemplates((prev) => ({ ...prev, [id]: !(prev[id] ?? modern) }));
+
+  useEffect(() => {
+    if (initialHandled) return;
+    if (exerciseId && templateId) {
+      setExerciseModal({
+        mode: "edit",
+        templateId,
+        templateName: templateName ?? "Шаблон",
+        exerciseId,
+        refresh: () => refreshFolders(),
+      });
+      setInitialHandled(true);
+      return;
+    }
+    if (templateId) {
+      setTemplateModal({ mode: "edit", templateId, refresh: () => refreshFolders() });
+      setInitialHandled(true);
+      return;
+    }
+    if (folderId && folders) {
+      const folder = folders.find((item) => item.id === folderId);
+      if (folder) {
+        setProgramModal({ mode: "edit", folder });
+        setInitialHandled(true);
+      }
+    }
+  }, [exerciseId, templateId, templateName, folderId, folders, initialHandled, refreshFolders]);
+
   const selectedFolder = folders?.find((folder) => folder.id === selectedFolderId) ?? folders?.[0];
   const visibleFolders = modern ? (selectedFolder ? [selectedFolder] : []) : folders;
 
@@ -423,7 +571,7 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
   return (
     <div className={clsx("space-y-6", modern && "modern-program-board")}>
       <div className="program-toolbar flex flex-wrap justify-end gap-3">
-        <Button onClick={() => router.push("/assistant")}>Создать с помощником</Button>
+        <Button onClick={() => router.push("/assistant/program")}>Создать с помощником</Button>
         <Button onClick={() => setProgramModal({ mode: "create" })}>Новая программа</Button>
       </div>
       <div className={modern ? "program-workspace" : undefined}>
@@ -445,7 +593,7 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
             modern={modern}
             templateExpanded={expandedTemplates}
             onToggleTemplate={toggleTemplate}
-            onOpenChat={() => openChatForFolder(folder)}
+            onOpenChat={() => chat.openChatForFolder(folder)}
             onAddExercise={(templateId, templateName, nextSortOrder, refresh) =>
               setExerciseModal({
                 mode: "create",
@@ -485,123 +633,16 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
         onClose={() => setExerciseModal(null)}
       />
       <Modal
-        open={chatState.open}
-        onClose={() => setChatState({ open: false })}
-        title={chatState.folder ? `Чат по программе: ${chatState.folder.name}` : "Чат ассистента"}
+        open={chat.chatState.open}
+        onClose={chat.close}
+        title={chat.chatState.folder ? `Чат по программе: ${chat.chatState.folder.name}` : "Чат ассистента"}
         className="sm:max-w-3xl"
         mobileSheet
-        footer={
-          latestPendingProposal ? (
-            <div className="w-full">
-              <Button
-                variant="secondary"
-                onClick={applyChatActions}
-                disabled={applying || cancelling}
-                loading={applying}
-                className="w-full justify-center text-base sm:w-auto"
-              >
-                Применить изменения
-              </Button>
-            </div>
-          ) : undefined
-        }
+        footer={chat.footer}
       >
-        <div className="flex h-full min-h-0 flex-col">
-          <div
-            ref={chatScrollRef}
-            className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-slate-100/80 p-3 dark:border-slate-700 dark:from-slate-900/80 dark:to-slate-950/80"
-          >
-            {chatMessages?.length ? (
-              chatMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className="mb-3 rounded-xl border border-slate-200/70 bg-white/80 p-2.5 shadow-[0_1px_8px_rgba(15,23,42,0.05)] transition-transform duration-200 ease-out dark:border-slate-700 dark:bg-slate-800/80"
-                >
-                  <p className="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                    {msg.role === "assistant" ? "Ассистент" : "Вы"}
-                  </p>
-                  <ExerciseMentionText
-                    message={{ role: msg.role, content: msg.content, actions: msg.actions }}
-                    references={chatExerciseReferences}
-                    onExerciseClick={openExerciseInfo}
-                    className="text-slate-800 dark:text-slate-100"
-                  />
-                  {msg.actions && Array.isArray(msg.actions) && msg.actions.length > 0 && (
-                    <ul className="mt-1 space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                      {msg.actions.map((action: any, index: number) => (
-                        <li key={index} className="rounded bg-white px-2 py-1 shadow-sm dark:bg-slate-700/60">
-                          <ExerciseMentionText
-                            message={{
-                              role: "assistant",
-                              content: describeSimpleAgentAction(action),
-                            }}
-                            references={chatExerciseReferences}
-                            onExerciseClick={openExerciseInfo}
-                            className="text-xs text-slate-600 dark:text-slate-300"
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {msg.role === "assistant" && msg.proposal_status && msg.proposal_status !== "none" && (
-                    <p className={clsx("mt-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium", getProposalStatusMeta(msg.proposal_status).className)}>
-                      {getProposalStatusMeta(msg.proposal_status).icon}
-                      {getProposalStatusMeta(msg.proposal_status).label}
-                    </p>
-                  )}
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500 dark:text-slate-400">Напишите, что хотите поменять в программе.</p>
-            )}
-          </div>
-          <div className="sticky bottom-0 mt-3 border-t border-slate-200/80 bg-white/95 pt-2 backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
-            {chatNotice && <p role="status" className="mb-2 text-sm text-slate-600">{chatNotice}</p>}
-            {chatError && <p role="alert" className="mb-2 text-sm text-red-500">{chatError}</p>}
-            {latestPendingProposal && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-500/40 dark:bg-amber-500/10">
-                <p className="text-xs text-amber-700 dark:text-amber-300">Есть неподтвержденные изменения.</p>
-                <button
-                  type="button"
-                  onClick={cancelChatActions}
-                  disabled={applying || cancelling}
-                  className="text-xs font-medium text-amber-800 underline-offset-2 transition hover:underline disabled:opacity-50 dark:text-amber-200"
-                >
-                  {cancelling ? "Отмена..." : "Отменить"}
-                </button>
-              </div>
-            )}
-            <div className="relative">
-              <textarea
-                value={chatInput}
-                onChange={(event) => setChatInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.shiftKey) return;
-                  event.preventDefault();
-                  if (chatLoading || !chatInput.trim()) return;
-                  void sendChatMessage();
-                }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 pr-14 text-base text-slate-800 outline-none ring-primary/40 transition placeholder:text-slate-400 focus:ring sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
-                placeholder="Например: хочу заменить жим лежа на отжимания и уменьшить вес в среду"
-              />
-              <button
-                type="button"
-                aria-label="Отправить сообщение"
-                title="Отправить"
-                onClick={() => void sendChatMessage()}
-                disabled={chatLoading || !chatInput.trim()}
-                className="absolute bottom-2 right-2 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-white shadow-sm transition hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {chatLoading ? "…" : <SendIcon />}
-              </button>
-            </div>
-          </div>
-        </div>
+        {chat.body}
       </Modal>
-      <ExerciseInfoModal
-        exercise={infoExercise}
-        onClose={() => setInfoExercise(null)}
-      />
+      {chat.info}
     </div>
   );
 };

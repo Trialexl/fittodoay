@@ -13,7 +13,6 @@ const destinations = [
   { href: '/workout', label: 'Тренировка', icon: 'workout' },
   { href: '/programs', label: 'Программы', icon: 'programs' },
   { href: '/analytics', label: 'Аналитика', icon: 'analytics' },
-  { href: '/technique-review', label: 'Техника', icon: 'technique' },
   { href: '/assistant', label: 'Помощник', icon: 'assistant' },
   { href: '/social', label: 'Сообщество', icon: 'social' },
 ] as const;
@@ -41,12 +40,6 @@ export function AppIcon({ name }: { name: IconName }) {
     analytics: (
       <>
         <path d="M4 4v16h16M8 15l4-5 4 2 4-7" />
-      </>
-    ),
-    technique: (
-      <>
-        <rect x="3" y="5" width="18" height="14" rx="3" />
-        <path d="m10 9 5 3-5 3V9Z" />
       </>
     ),
     assistant: (
@@ -118,9 +111,10 @@ export function ModernNavigation({
   const unread = notifications?.unread_count ?? 0;
   const publicPage = ['/', '/login', '/register', '/onboarding'].includes(pathname);
   const appNavigation = Boolean(user && !publicPage);
-  const isDestinationActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isDestinationActive = (href: string) =>
+    pathname === href || pathname.startsWith(`${href}/`) || (href === '/assistant' && pathname === '/technique-review');
   const active = destinations.find((destination) => isDestinationActive(destination.href));
-  const mobileLabels = { workout: 'Сегодня', programs: 'Планы', analytics: 'Прогресс', technique: 'Техника', assistant: 'Помощник', social: 'Сообщество' };
+  const mobileLabels = { workout: 'Сегодня', programs: 'Планы', analytics: 'Прогресс', assistant: 'Помощник', social: 'Сообщество' };
   const displayName = user?.first_name || user?.email || 'Пользователь';
   const brand = <BrandMark variant="inline" />;
   return (
