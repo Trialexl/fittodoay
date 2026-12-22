@@ -9,11 +9,54 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from exercises.models import Exercise_DB
+from programs.models import TemplateExercise
 from social.test_social061 import P, pair, publication, share
 from social.tests import client_for, make_user, make_workout
-from workouts.models import WorkoutDay
+from workouts.models import WorkoutDay, WorkoutSetLog
 
 pytestmark = pytest.mark.django_db
+
+
+def test_workout_sets_follow_plan_order_not_exercise_ids():
+    owner, _viewer, a, _b = pair()
+    day = make_workout(owner)
+    first = day.set_logs.get()
+    movement = first.template_exercise
+    later = []
+    for name in ("Жим", "Тяга"):
+        exercise = Exercise_DB.objects.create(
+            id=f"order-{name}", name_en=name, name_ru=name,
+            force_en="push", force_ru="жим", level_en="beginner", level_ru="новичок",
+            equipment_en="barbell", equipment_ru="штанга", category_en="strength", category_ru="силовое",
+        )
+        later.append(TemplateExercise.objects.create(template=movement.template, exercise=exercise))
+    for offset, item in enumerate(later, 1):
+        item.sort_order = offset
+        item.save(update_fields=["sort_order"])
+        WorkoutSetLog.objects.create(workout_day=day, template_exercise=item, set_index=2, actual_reps=5)
+        WorkoutSetLog.objects.create(workout_day=day, template_exercise=item, set_index=1, actual_reps=8)
+    WorkoutSetLog.objects.create(
+        workout_day=day, template_exercise=movement, set_index=2, actual_reps=8
+    )
+    day.plan_snapshot = {
+        "folders": [{"templates": [{"exercises": [
+            {"template_exercise_id": later[1].id},
+            {"template_exercise_id": movement.id},
+            {"template_exercise_id": later[0].id},
+        ]}]}]
+    }
+    day.save(update_fields=["plan_snapshot"])
+    expected = [("Тяга", 1), ("Тяга", 2), ("Присед", 1), ("Присед", 2), ("Жим", 1), ("Жим", 2)]
+    for url in (publication(day), P + f"workouts/{day.id}/"):
+        rows = a.get(url).json()["sets"]
+        assert [(row["exercise_name"], row["set_index"]) for row in rows] == expected
+    day.plan_snapshot = {}
+    day.save(update_fields=["plan_snapshot"])
+    rows = a.get(P + f"workouts/{day.id}/").json()["sets"]
+    assert [(row["exercise_name"], row["set_index"]) for row in rows] == [
+        ("Присед", 1), ("Присед", 2), ("Жим", 1), ("Жим", 2), ("Тяга", 1), ("Тяга", 2)
+    ]
 
 
 def test_shareable_finished_only_owner_cursor():

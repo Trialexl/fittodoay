@@ -136,6 +136,36 @@ def exercise_name(item):
     return str(movement.exercise) if movement.exercise else None
 
 
+def ordered_set_logs(workout: WorkoutDay):
+    """Keep recorded sets in the exercise order of that workout's saved plan."""
+    logs = list(workout.set_logs.all())
+    plan_order = {}
+    for folder in (workout.plan_snapshot or {}).get("folders", []):
+        for template in folder.get("templates", []):
+            for exercise in template.get("exercises", []):
+                teid = exercise.get("template_exercise_id")
+                if teid is not None and teid not in plan_order:
+                    plan_order[teid] = len(plan_order)
+
+    def position(item):
+        teid = item.template_exercise_id
+        if teid in plan_order:
+            return (0, plan_order[teid], 0, 0, item.set_index, item.pk)
+        movement = item.template_exercise
+        # Older days without a snapshot retain their template ordering; logs
+        # for exercises no longer present in the plan come last.
+        return (
+            1,
+            getattr(movement, "sort_order", 0) or 0,
+            getattr(movement, "template_id", 0) or 0,
+            teid or 0,
+            item.set_index,
+            item.pk,
+        )
+
+    return sorted(logs, key=position)
+
+
 def card_context(request, days):
     comments = WorkoutComment.objects.exclude(user_id__in=blocked_ids(request.user)).select_related(
         "user__profile"
@@ -231,7 +261,7 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
                 "actual_time": item.actual_time,
                 "exercise_name": exercise_name(item),
             }
-            for item in workout.set_logs.all()
+            for item in ordered_set_logs(workout)
         ]
     return data
 
