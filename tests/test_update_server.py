@@ -9,7 +9,7 @@ SCRIPT = pathlib.Path(__file__).resolve().parents[1] / 'update-server.sh'
 
 
 class Deployment(unittest.TestCase):
-    def run_script(self, *args, fail='', same=''):
+    def run_script(self, *args, fail='', same='', partial=''):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             shutil.copy(SCRIPT, root)
@@ -28,7 +28,7 @@ case "$name $*" in
  'git rev-parse '*) echo 1234567;;
  'docker config --images'*) echo redis:7; echo docker.io/trialexl/fittodoay-backend:latest; echo docker.io/trialexl/fittodoay-frontend:latest;;
  'docker ps -q '*) echo "$3";;
- 'docker inspect '*'.Image'*) if [[ $* == *backend* || $* == *technique-worker* ]]; then if [[ -f switched || $SAME ]]; then echo sha256:bbbbbbbbbbbb; else echo sha256:aaaaaaaaaaaa; fi; else if [[ -f switched || $SAME ]]; then echo sha256:dddddddddddd; else echo sha256:cccccccccccc; fi; fi;;
+ 'docker inspect '*'.Image'*) if [[ $* == *backend* || $* == *technique-worker* ]]; then if [[ -f switched || $SAME || ( $PARTIAL && $* != *technique-worker* ) ]]; then echo sha256:bbbbbbbbbbbb; else echo sha256:aaaaaaaaaaaa; fi; else if [[ -f switched || $SAME ]]; then echo sha256:dddddddddddd; else echo sha256:cccccccccccc; fi; fi;;
  'docker inspect '*) echo running:0;;
  'docker image inspect '*) if [[ $* == *frontend* ]]; then echo sha256:dddddddddddd; else echo sha256:bbbbbbbbbbbb; fi;;
  'docker image ls '*) echo trialexl/fittodoay-backend:rollback-8680715; echo trialexl/fittodoay-backend:rollback-aaaaaaaaaaaa-cccccccccccc; echo unrelated:rollback-test;;
@@ -41,7 +41,7 @@ esac
 exit 0
 ''')
                 tool.chmod(0o755)
-            result = subprocess.run(['bash','update-server.sh',*args],cwd=d,env=dict(os.environ,PATH=d+':'+os.environ['PATH'],FAIL=fail,SAME=same,SUDO='sudo'),capture_output=True,text=True,timeout=10)
+            result = subprocess.run(['bash','update-server.sh',*args],cwd=d,env=dict(os.environ,PATH=d+':'+os.environ['PATH'],FAIL=fail,SAME=same,PARTIAL=partial,SUDO='sudo'),capture_output=True,text=True,timeout=10)
             self.log = (root/'calls').read_text()
             self.msg = result.stderr + self.log
             return result.returncode
@@ -56,6 +56,12 @@ exit 0
         self.assertIn('docker image rm trialexl/fittodoay-backend:rollback-8680715',self.log)
         self.assertNotIn('image rm unrelated',self.log)
         self.assertNotIn('image rm trialexl/fittodoay-backend:rollback-aaaaaaaaaaaa-cccccccccccc',self.log)
+
+    def test_resume_after_backend_only(self):
+        self.assertEqual(self.run_script(partial='1'),0,self.msg)
+        self.assertIn('docker tag sha256:aaaaaaaaaaaa trialexl/fittodoay-backend:rollback-aaaaaaaaaaaa-cccccccccccc',self.log)
+        self.assertIn('docker up -d --no-deps --no-build --pull never technique-worker frontend',self.log)
+        self.assertIn('docker image rm trialexl/fittodoay-backend:rollback-8680715',self.log)
 
     def test_same_release_does_not_rotate_or_remove_history(self):
         self.assertEqual(self.run_script(same='1'),0,self.msg)

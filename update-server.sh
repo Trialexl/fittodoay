@@ -62,10 +62,20 @@ running_image() {
   if [[ -n $cid ]]; then dk inspect -f '{{.Image}}' "$cid"; fi
 }
 
+backend_ready() {
+  local attempt
+  for attempt in {1..25}; do
+    if compose exec -T backend python manage.py migrate --check && compose exec -T backend python manage.py check; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 verify() {
-  local s cid expected origin url code
-  compose exec -T backend python manage.py migrate --check
-  compose exec -T backend python manage.py check
+  local s cid expected origin url code attempt ok
+  backend_ready
   origin=$(compose exec -T frontend printenv NEXT_PUBLIC_API_URL)
   [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || return 1
   for url in workout social .well-known/oauth-protected-resource/mcp api/social/feed/; do
@@ -80,38 +90,49 @@ verify() {
     [[ $code == "$expected" ]] || return 1
   done
   for s in backend technique-worker frontend; do
-    cid=$(compose ps -q "$s")
-    [[ $(dk inspect -f '{{.State.Status}}:{{.RestartCount}}' "$cid") == running:0 ]]
-    [[ $(running_image "$s") == "${target[${s/technique-worker/backend}]}" ]]
+    ok=false
+    for attempt in {1..15}; do
+      cid=$(compose ps -q "$s")
+      if [[ -n $cid && $(dk inspect -f '{{.State.Status}}:{{.RestartCount}}' "$cid") == running:0 && $(running_image "$s") == "${target[${s/technique-worker/backend}]}" ]]; then
+        if [[ $s != technique-worker ]] || dk top "$cid" -eo pid,args | grep -F 'manage.py process_technique_reviews'; then ok=true; break; fi
+      fi
+      sleep 2
+    done
+    [[ $ok == true ]] || return 1
   done
-  dk top "$(compose ps -q technique-worker)" -eo pid,args | grep -F 'manage.py process_technique_reviews'
 }
 
 run_git_pull
 compose config -q
-declare -A old ref target
+declare -A current ref target
+for s in backend frontend technique-worker; do
+  current[$s]=$(running_image "$s")
+  [[ -n ${current[$s]} ]]
+done
 for s in backend frontend; do
-  old[$s]=$(running_image "$s")
   ref[$s]=$(compose config --images | awk -v r="trialexl/fittodoay-$s:" 'index($0,r) && !found {print; found=1}')
   [[ $? == 0 && -n ${ref[$s]} ]]
   ref[$s]=${ref[$s]#docker.io/}
   [[ ${ref[$s]} == trialexl/fittodoay-$s:* ]]
-  [[ -n ${old[$s]} ]]
 done
-[[ $(running_image technique-worker) == "${old[backend]}" ]]
 compose pull backend technique-worker frontend
 for s in backend frontend; do
   target[$s]=$(dk image inspect -f '{{.Id}}' "${ref[$s]}")
 done
 rotate=false
-if [[ ${old[backend]} != "${target[backend]}" || ${old[frontend]} != "${target[frontend]}" ]]; then
+if [[ ${current[backend]} != "${target[backend]}" || ${current[frontend]} != "${target[frontend]}" || ${current[technique-worker]} != "${target[backend]}" ]]; then
   rotate=true
-  keep=rollback-${old[backend]:7:12}-${old[frontend]:7:12}
-  for s in backend frontend; do dk tag "${old[$s]}" "trialexl/fittodoay-$s:$keep"; done
+  previous_backend=${current[backend]}
+  if [[ ${current[technique-worker]} != "${current[backend]}" && ${current[technique-worker]} != "${target[backend]}" ]]; then
+    previous_backend=${current[technique-worker]}
+  fi
+  keep=rollback-${previous_backend:7:12}-${current[frontend]:7:12}
+  dk tag "$previous_backend" "trialexl/fittodoay-backend:$keep"
+  dk tag "${current[frontend]}" "trialexl/fittodoay-frontend:$keep"
 fi
-up() { compose up -d --no-deps --no-build --pull never --wait --wait-timeout 120 "$@"; }
+up() { compose up -d --no-deps --no-build --pull never "$@"; }
 up backend
-compose exec -T backend python manage.py migrate --check
+backend_ready
 up technique-worker frontend
 verify
 if $rotate; then
