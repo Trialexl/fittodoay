@@ -95,8 +95,7 @@ function Requests({ open }: Open) {
         method: 'POST',
       });
       await list.mutate(
-        (data) =>
-          data && { ...data, results: data.results.filter((row) => row.id !== id) },
+        (data) => data && { ...data, results: data.results.filter((row) => row.id !== id) },
         false,
       );
       void mutate(`/api/social/profile/${user?.id}/`);
@@ -160,11 +159,7 @@ export function RelationshipAction({
   const [failed, setFailed] = useState(false);
   const remove = action === 'remove';
   const block = action === 'block';
-  const label = remove
-    ? 'Удалить из подписчиков'
-    : block
-      ? 'Заблокировать'
-      : 'Разблокировать';
+  const label = remove ? 'Удалить из подписчиков' : block ? 'Заблокировать' : 'Разблокировать';
   async function submit() {
     setBusy(true);
     setFailed(false);
@@ -191,12 +186,21 @@ export function RelationshipAction({
           (key) =>
             typeof key === 'string' &&
             key.startsWith('/api/social/') &&
+            !key.startsWith('/api/social/motivation/') &&
             !key.startsWith('/api/social/privacy/') &&
             key !== `/api/social/profile/${user?.id}/`,
           undefined,
           { revalidate: true },
         );
         void mutate('/api/social/privacy/');
+        void mutate(
+          (key) =>
+            Array.isArray(key) &&
+            typeof key[0] === 'string' &&
+            key[0].startsWith('/api/social/motivation/'),
+          undefined,
+          { revalidate: true },
+        );
       }
     } catch {
       setFailed(true);
@@ -355,10 +359,7 @@ export function Blacklist() {
       {show && (
         <>
           {list.items.map((person) => (
-            <div
-              key={person.id}
-              className="flex flex-wrap gap-2 items-center justify-between"
-            >
+            <div key={person.id} className="flex flex-wrap gap-2 items-center justify-between">
               <strong>{person.display_name}</strong>
               <RelationshipAction
                 person={person}

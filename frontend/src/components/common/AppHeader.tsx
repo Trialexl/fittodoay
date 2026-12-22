@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ModernNavigation } from "./ModernNavigation";
+import { ClassicBottomNavigation, ModernNavigation } from "./ModernNavigation";
 import { DesignVersionSettings } from "./AppearanceSettings";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -156,6 +156,7 @@ export const AppHeader = () => {
 
   return (
     <>
+      {designVersion === "v1" && <ClassicBottomNavigation />}
       {designVersion === "v2" ? <ModernNavigation onAppearance={openAppearance} onFeedback={openFeedback} onMcp={openMcpSetup} /> : <header className="fixed inset-x-0 top-0 z-30 border-b border-border bg-surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <Link href={user ? "/workout" : "/"} className="text-lg font-semibold text-slate-900">

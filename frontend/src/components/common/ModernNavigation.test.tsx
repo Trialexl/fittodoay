@@ -24,7 +24,7 @@ it("exposes social navigation, unread badge and the user's photo", async () => {
     </SWRConfig>,
   );
 
-  expect(await screen.findByRole("link", { name: "Сообщество, 3 непрочитанных" })).toBeTruthy();
+  expect(await screen.findAllByRole("link", { name: "Сообщество, 3 непрочитанных" })).toHaveLength(2);
   expect(screen.getAllByRole("img", { name: "Маша" }).length).toBeGreaterThan(0);
   expect(api).toHaveBeenCalledWith("/api/social/notifications/", { token: "token" });
 });

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { BrandMark } from './BrandMark';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/state/AuthContext';
+import { useMotivation } from '../social/motivation';
 import useSWR from 'swr';
 import { apiFetch } from '@/lib/api';
 import { SocialAvatar } from '@/components/social/SocialAvatar';
@@ -102,19 +103,9 @@ export function ModernNavigation({
   onFeedback: () => void;
   onMcp: () => void;
 }) {
-  const pathname = usePathname();
-  const { user, token, logout } = useAuth();
-  const { data: notifications } = useSWR<{ unread_count?: number }>(
-    user && token ? '/api/social/notifications/' : null,
-    (path: string) => apiFetch(path, { token }),
-  );
-  const unread = notifications?.unread_count ?? 0;
-  const publicPage = ['/', '/login', '/register', '/onboarding'].includes(pathname);
-  const appNavigation = Boolean(user && !publicPage);
-  const isDestinationActive = (href: string) =>
-    pathname === href || pathname.startsWith(`${href}/`) || (href === '/assistant' && pathname === '/technique-review');
+  const { user, logout } = useAuth();
+  const { unread, appNavigation, isDestinationActive } = useNavigation();
   const active = destinations.find((destination) => isDestinationActive(destination.href));
-  const mobileLabels = { workout: 'Сегодня', programs: 'Планы', analytics: 'Прогресс', assistant: 'Помощник', social: 'Сообщество' };
   const displayName = user?.first_name || user?.email || 'Пользователь';
   const brand = <BrandMark variant="inline" />;
   return (
@@ -212,25 +203,11 @@ export function ModernNavigation({
               </div>
             </div>
           </aside>
-          <nav className="modern-bottom-nav" aria-label="Основная навигация">
-            {destinations.filter((item) => item.icon !== 'social').map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={isDestinationActive(item.href) ? 'page' : undefined}
-              >
-                <span>
-                  <AppIcon name={item.icon} />
-                </span>
-                <span>{mobileLabels[item.icon]}</span>
-              </Link>
-            ))}
-          </nav>
+          <MobileLinks unread={unread} isDestinationActive={isDestinationActive} />
           <details className="modern-mobile-more">
             <summary aria-label="Меню аккаунта">Ещё <span aria-hidden="true">⌄</span></summary>
             <div>
               <p>{user?.email}</p>
-              <Link href="/social">Сообщество{unread > 0 ? ` (${unread})` : ''}</Link>
               <button type="button" onClick={onMcp}>
                 Подключить MCP
               </button>
@@ -245,5 +222,67 @@ export function ModernNavigation({
         </>
       )}
     </>
+  );
+}
+
+function useNavigation() {
+  const pathname = usePathname();
+  const { user, token } = useAuth();
+  const { data: notifications } = useSWR<{ unread_count?: number }>(
+    user && token ? '/api/social/notifications/' : null,
+    (path: string) => apiFetch(path, { token }),
+  );
+  const { invites } = useMotivation();
+  const unread = (notifications?.unread_count ?? 0) + invites.length;
+  const publicPage = ['/', '/login', '/register', '/onboarding'].includes(pathname);
+  const appNavigation = Boolean(user && !publicPage);
+  const isDestinationActive = (href: string) =>
+    pathname === href ||
+    pathname.startsWith(`${href}/`) ||
+    (href === '/assistant' && pathname === '/technique-review');
+  return { unread, appNavigation, isDestinationActive };
+}
+
+export function ClassicBottomNavigation() {
+  const nav = useNavigation();
+  return nav.appNavigation ? <MobileLinks {...nav} /> : null;
+}
+
+function MobileLinks({
+  unread,
+  isDestinationActive,
+}: Pick<ReturnType<typeof useNavigation>, 'unread' | 'isDestinationActive'>) {
+  const mobileLabels = {
+    workout: 'Сегодня',
+    programs: 'Планы',
+    analytics: 'Прогресс',
+    assistant: 'Помощник',
+    social: 'Сообщество',
+  };
+  return (
+    <nav className="modern-bottom-nav" aria-label="Основная навигация">
+      {destinations.map((item) => (
+        <Link
+          key={item.href}
+          href={item.href}
+          aria-label={
+            item.icon === 'social' && unread > 0
+              ? `Сообщество, ${unread} непрочитанных`
+              : undefined
+          }
+          aria-current={isDestinationActive(item.href) ? 'page' : undefined}
+        >
+          <span className="relative">
+            {item.icon === 'social' && unread > 0 && (
+              <b className="absolute -right-1 -top-1 rounded-full bg-rose-600 px-1 text-[10px] text-white">
+                {unread}
+              </b>
+            )}
+            <AppIcon name={item.icon} />
+          </span>
+          <span>{mobileLabels[item.icon]}</span>
+        </Link>
+      ))}
+    </nav>
   );
 }

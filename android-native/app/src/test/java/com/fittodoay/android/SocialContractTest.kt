@@ -75,7 +75,7 @@ class SocialContractTest {
 
     @Test fun communityStartsWithFeedBeforeFriends() {
         assertEquals("feed", DEFAULT_SOCIAL_TAB)
-        assertEquals(listOf("feed" to "Лента", "friends" to "Друзья"), SOCIAL_TABS)
+        assertEquals(listOf("feed" to "Лента", "friends" to "Друзья", "motivation" to "Соревнования"), SOCIAL_TABS)
     }
 
     @Test fun privateMetricsStayHiddenAndCommentEditingUsesTextKey() {

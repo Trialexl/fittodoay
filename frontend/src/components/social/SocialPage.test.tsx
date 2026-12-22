@@ -49,6 +49,7 @@ beforeEach(() => {
   );
   api.mockImplementation(
     (path: string, options?: { method?: string; body?: unknown }) => {
+      if (path.startsWith('/api/social/motivation/?')) return Promise.resolve(motivation);
       if (path === '/api/social/feed/?cursor=two')
         return Promise.resolve({
           results: [feedItem, { ...feedItem, id: 42, day_name: 'Спина' }],
@@ -371,7 +372,7 @@ describe('SocialPage feed', () => {
     expect(await screen.findByText('Присед')).toBeTruthy();
   });
 
-  it('offers two primary tabs and actionable empty feed', async () => {
+  it('offers three primary tabs and actionable empty feed', async () => {
     const normal = api.getMockImplementation()!;
     api.mockImplementation((path, options) =>
       path === '/api/social/feed/'
@@ -382,6 +383,7 @@ describe('SocialPage feed', () => {
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Лента',
       'Друзья',
+      'Соревнования',
     ]);
     expect(await screen.findByText('Профиль и приватность')).toBeTruthy();
     fireEvent.click(screen.getByText('Найти людей'));
@@ -832,4 +834,178 @@ it('reaches privacy before scrolling through own posts', async () => {
   fireEvent.click(screen.getByLabelText('Мой профиль'));
   fireEvent.click(await screen.findByLabelText('Настройки профиля'));
   expect(document.activeElement?.textContent).toBe('Профиль и приватность');
+});
+const motivation = {
+  joined: false,
+  week_start: '2026-12-21',
+  me: { done: 3, planned: 4, streak: 6 },
+  ranking: [],
+  challenges: [],
+  awards: [{ title: 'Первая сотня', description: 'Сто занятий', earned: true }],
+};
+function compete() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Соревнования' }));
+}
+it('opens competitions from the default feed and confirms ranking consent, switches weeks and leaves', async () => {
+  let joined = false;
+  const fallback = api.getMockImplementation()!;
+  api.mockImplementation(async (path, options) => {
+    if (path === '/api/social/motivation/ranking/') {
+      joined = JSON.parse(options.body).joined;
+      return {};
+    }
+    if (path.startsWith('/api/social/motivation/?'))
+      return {
+        ...motivation,
+        joined,
+        ranking: joined
+          ? [
+              {
+                id: 1,
+                name: path.endsWith('1') ? 'Прошлая' : 'Текущая',
+                rank: 1,
+                percent: 75,
+                done: 3,
+                planned: 4,
+              },
+            ]
+          : [],
+      };
+    return fallback(path, options);
+  });
+  renderSocial();
+  expect(screen.getByRole('tab', { name: 'Лента' }).getAttribute('aria-selected')).toBe(
+    'true',
+  );
+  compete();
+  await screen.findByText('75%');
+  fireEvent.click(screen.getByText('Весь рейтинг'));
+  fireEvent.click(screen.getByText('Участвовать'));
+  expect(joined).toBe(false);
+  fireEvent.click(screen.getByText('Подтвердить'));
+  await screen.findByText(/Текущая/);
+  fireEvent.click(screen.getByText(/14–20 декабря/));
+  await screen.findByText(/Прошлая/);
+  fireEvent.click(screen.getByText('Выйти из рейтинга'));
+  await screen.findByText('Участвовать');
+  expect(screen.queryByText(/Прошлая/)).toBeNull();
+});
+const game = {
+  id: 72,
+  start: '2026-12-21',
+  end: '2026-12-27',
+  status: 'active',
+  pending: 1,
+  members: [
+    { id: 1, name: 'Маша', done: 1 },
+    { id: 8, name: 'Оля', done: 2 },
+  ],
+};
+it.each([
+  ['personal', 'Личный', 2, 'Личная цель'],
+  ['race', 'Соревновательный', 2, 'Кто первым дойдёт до цели'],
+  ['team', 'Командный', 10, 'Вклад команды'],
+] as const)(
+  'creates %s challenge and reads server detail',
+  async (kind, label, goal, detail) => {
+    const fallback = api.getMockImplementation()!;
+    let saved: { kind: string; goal: number; title: string; friend_ids: number[] } | undefined;
+    api.mockImplementation(async (path, options) => {
+      if (path === '/api/social/friends/')
+        return {
+          results: [
+            { id: 8, display_name: 'Оля' },
+            { id: 9, display_name: 'Ира' },
+          ],
+        };
+      if (path === '/api/social/motivation/challenges/') {
+        saved = JSON.parse(options.body);
+        return {};
+      }
+      if (path.endsWith('motivation/?week=0'))
+        return {
+          ...motivation,
+          challenges: saved
+            ? [
+                {
+                  ...game,
+                  ...saved,
+                  members: kind === 'personal' ? game.members.slice(0, 1) : game.members,
+                },
+              ]
+            : [],
+        };
+      return fallback(path, options);
+    });
+    renderSocial();
+    compete();
+    fireEvent.click(await screen.findByText('Создать'));
+    fireEvent.click(screen.getByText(label));
+    fireEvent.change(screen.getByPlaceholderText('Название челленджа'), {
+      target: { value: ' Рывок ' },
+    });
+    const submit = screen.getByRole('button', { name: 'Создать челлендж' });
+    if (kind !== 'personal') {
+      expect(submit.hasAttribute('disabled')).toBe(true);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Оля' }));
+    }
+    fireEvent.click(submit);
+    fireEvent.click(await screen.findByText('Рывок'));
+    expect(saved).toEqual({
+      kind,
+      goal,
+      title: 'Рывок',
+      friend_ids: kind === 'personal' ? [] : [8],
+    });
+    screen.getByText(detail);
+    screen.getByText(
+      new RegExp(`${kind === 'personal' ? 1 : kind === 'race' ? 2 : 3} из ${goal} трениров`),
+    );
+  },
+);
+it.each([true, false])('handles challenge invite via bell, accept=%s', async (accept) => {
+  const fallback = api.getMockImplementation()!;
+  let answered: boolean | undefined;
+  api.mockImplementation(async (path, options) => {
+    if (
+      path === '/api/social/motivation/challenges/72/respond/' &&
+      options.method === 'POST'
+    ) {
+      answered = JSON.parse(options.body).accept;
+      return {};
+    }
+    if (path.endsWith('motivation/?week=0'))
+      return {
+        ...motivation,
+        challenges:
+          answered === false
+            ? []
+            : [
+                {
+                  ...game,
+                  title: 'Вместе',
+                  kind: 'team',
+                  goal: 10,
+                  status: answered ? 'active' : 'invited',
+                },
+              ],
+      };
+    return fallback(path, options);
+  });
+  renderSocial();
+  fireEvent.click(await screen.findByLabelText('Уведомления (3)'));
+  screen.getByText(/Вместе/);
+  fireEvent.click(screen.getByText(accept ? 'Принять' : 'Отклонить'));
+  await screen.findByLabelText('Уведомления (2)');
+  expect(answered).toBe(accept);
+  if (accept) await screen.findByText('Вклад команды');
+  else expect(screen.queryByText(/Вместе/)).toBeNull();
+});
+it('shows own awards and opens the earned detail from the weekly hero', async () => {
+  renderSocial();
+  compete();
+  fireEvent.click(await screen.findByText(/Награды/));
+  await screen.findByText('Мои достижения');
+  fireEvent.click(screen.getByText('Первая сотня'));
+  screen.getByText('Сто занятий');
 });

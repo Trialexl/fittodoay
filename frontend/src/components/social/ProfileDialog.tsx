@@ -1,3 +1,4 @@
+import { Awards } from './Awards';
 import { FeedCard, useFeed } from './Feed';
 import { Publications } from './Publication';
 import { Invite } from './Invite';
@@ -485,6 +486,7 @@ export function ProfileDialog({
                 <p className={muted}>Взаимная подписка</p>
               )}
             </div>
+            {own && <Awards />}
             {stats ? (
               <Activity stats={stats} />
             ) : (

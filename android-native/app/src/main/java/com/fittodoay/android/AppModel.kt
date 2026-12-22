@@ -332,6 +332,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         messages = emptyList(); chatThreads = emptyList(); chatReferences = emptyList(); threadId = null; chatProgram = null; preview = null
         searchJob?.cancel(); socialSearching = false; socialQuery = ""; searchRevision++; socialRevision++
         socialOverlay.value = ""
+        clearMotivation()
         socialPages.clear(); socialDrafts.clear(); socialFriend = null; socialUnreadCount = 0
         socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; avatarRevision = 0
         publicationPreview = null; publicationDate = ""
@@ -350,6 +351,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
             }
             if (analyticsShownGranularity != granularity) { trends = JSONObject(); analyticsShownGranularity = granularity }
         }
+        if (screen == Screen.Social && socialOnline) loadMotivation()
         if (screen == Screen.Workout && plan.text("date") != date) plan = JSONObject()
         val generation = ++refreshGeneration
         val target = screen; val requestedDate = date; val account = token
@@ -430,6 +432,56 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     fun socialAvatarUrl(path: String): String = if (path.startsWith("https://")) path else baseUrl.trimEnd('/') + "/" + path.trimStart('/')
     private suspend fun socialGet(path: String) = api.call(path, useLocalFallback = false) as JSONObject
     fun socialBusy(key: String) = operations.containsKey("social-$key")
+    internal var motivation by mutableStateOf<Motivation?>(null); private set
+    internal var previousWeek by mutableStateOf<Motivation?>(null); private set
+    internal val communityBadge get() = motivation?.badge(socialUnreadCount) ?: socialUnreadCount
+    private var motivationRevision = 0L
+
+    private fun clearMotivation() {
+        motivationRevision++
+        motivation = null
+        previousWeek = null
+    }
+
+    // A cold-start badge must not block training or surface social errors over it.
+    internal suspend fun preloadCommunityBadge() {
+        if (token.isEmpty() || !socialOnline || screen == Screen.Social) return
+        val revision = socialRevision
+        val version = motivationRevision
+        try {
+            val alerts = socialGet("/api/social/notifications/")
+            if (revision == socialRevision && screen != Screen.Social)
+                socialUnreadCount = parseSocialNotifications(alerts).unreadCount
+            if (version == motivationRevision && screen != Screen.Social) {
+                val data = api.motivation(0)
+                if (version == motivationRevision && screen != Screen.Social) motivation = data
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* Opening Community retries with normal error handling. */ }
+    }
+
+    internal fun loadMotivation(week: Int = 0) = run("social-week-$week") {
+        requireSocialOnline()
+        val version = motivationRevision
+        val data = api.motivation(week)
+        if (version == motivationRevision) {
+            if (week == 0) {
+                if (motivation?.start != data.start || motivation?.joined != data.joined) previousWeek = null
+                motivation = data
+            } else previousWeek = data
+        }
+    }
+
+    internal fun updateMotivation(action: MotivationAction, submitted: () -> Unit = {}) = run("social-motivation") {
+        requireSocialOnline()
+        api.submitMotivation(action)
+        // Do not invite a second POST if only the subsequent GET fails.
+        clearMotivation()
+        submitted()
+        val version = motivationRevision
+        val fresh = api.motivation(0)
+        if (version == motivationRevision) motivation = fresh
+    }
 
     fun searchSocialPeople(query: String) {
         socialQuery = query
@@ -495,6 +547,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         closeSocialWorkout()
         searchJob?.cancel(); searchRevision++; socialSearching = false
         socialPages.clear()
+        clearMotivation()
         socialUnreadCount = 0
         if (screen == Screen.Social) {
             refresh()

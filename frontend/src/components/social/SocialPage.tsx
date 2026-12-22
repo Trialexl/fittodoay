@@ -3,6 +3,8 @@ import { inviteId } from '@/components/social/inviteId';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/state/AuthContext';
 import { FeedCard, WorkoutDialog, useFeed } from './Feed';
+import { ChallengeCreator } from './Challenges';
+import { Competitions } from './Competitions';
 import { Header } from './Header';
 import { ProfileDialog } from './ProfileDialog';
 import { Friends } from './Friends';
@@ -17,8 +19,10 @@ export function SocialPage() {
 }
 function Community() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'feed' | 'friends'>('feed');
+  const [tab, setTab] = useState<'feed' | 'friends' | 'competitions'>('feed');
   const [picker, setPicker] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
   const feed = useFeed();
   const seen = new Set<number>([user!.id]);
   const athletes = feed.items.filter(({ owner }) => {
@@ -28,7 +32,8 @@ function Community() {
   });
   const feedY = useRef(0);
   function selectTab(next: typeof tab) {
-    if (tab === 'feed' && next === 'friends') feedY.current = window.scrollY;
+    if (tab === 'feed' && next !== 'feed') feedY.current = window.scrollY;
+    setSelected(null);
     setTab(next);
   }
   useEffect(() => {
@@ -39,38 +44,57 @@ function Community() {
   type Layer = { kind: 'profile' | 'workout'; id: number; discussion?: boolean };
   const [layers, setLayers] = useState<Layer[]>(() => {
     const id =
-      typeof window === 'undefined'
-        ? null
-        : inviteId(new URLSearchParams(location.search));
+      typeof window === 'undefined' ? null : inviteId(new URLSearchParams(location.search));
     return id ? [{ kind: 'profile', id }] : [];
   });
-  const setProfile = (id: number) =>
-    setLayers((prev) => [...prev, { kind: 'profile', id }]);
+  const setProfile = (id: number) => setLayers((prev) => [...prev, { kind: 'profile', id }]);
   const setWorkout = (id: number, discussion = false) =>
     setLayers((prev) => [...prev, { kind: 'workout', id, discussion }]);
   const close = () => setLayers((prev) => prev.slice(0, -1));
   return (
     <main className="community mx-auto w-full min-w-0 max-w-xl space-y-2 pb-32 [overflow-wrap:anywhere]">
-      <Header open={setProfile} workout={setWorkout} />
+      <Header
+        accepted={(id) => {
+          selectTab('competitions');
+          setSelected(id);
+        }}
+        open={setProfile}
+        workout={setWorkout}
+      />
       <div className="flex items-center justify-between">
         <Tabs
           name="Разделы сообщества"
           active={tab}
           select={selectTab}
-          options={{ feed: 'Лента', friends: 'Друзья' }}
+          options={{ feed: 'Лента', friends: 'Друзья', competitions: 'Соревнования' }}
         />
-        <button
-          title="Создать публикацию"
-          aria-label="Создать публикацию"
-          className="new-post"
-          onClick={() => setPicker(true)}
-        >
-          +
-        </button>
+        {tab === 'feed' && (
+          <button
+            title="Создать публикацию"
+            aria-label="Создать публикацию"
+            className="new-post"
+            onClick={() => setPicker(true)}
+          >
+            +
+          </button>
+        )}
       </div>
       {picker && <DayPicker close={() => setPicker(false)} />}
-      {tab === 'friends' ? (
-        <Friends open={setProfile} />
+      {tab === 'competitions' ? (
+        <Competitions
+          key={selected}
+          selected={selected}
+          select={setSelected}
+          create={() => setCreating(true)}
+          profile={() => setProfile(user!.id)}
+        />
+      ) : tab === 'friends' ? (
+        <>
+          <Friends open={setProfile} />
+          <button className="mc-primary" onClick={() => setCreating(true)}>
+            Создать челлендж
+          </button>
+        </>
       ) : (
         <section
           aria-label="Лента тренировок"
@@ -119,8 +143,8 @@ function Community() {
             <div className={card + ' space-y-3 text-center'}>
               <h2 className="text-lg font-semibold">В ленте пока нет тренировок</h2>
               <p>
-                Подпишитесь на друзей, чтобы видеть их тренировки. В профиле можно
-                выбрать, кому показывать свои.
+                Подпишитесь на друзей, чтобы видеть их тренировки. В профиле можно выбрать,
+                кому показывать свои.
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button onClick={() => selectTab('friends')}>Найти людей</Button>
@@ -161,6 +185,15 @@ function Community() {
             close={close}
           />
         ),
+      )}
+      {creating && (
+        <ChallengeCreator
+          close={() => setCreating(false)}
+          created={() => {
+            setCreating(false);
+            selectTab('competitions');
+          }}
+        />
       )}
       <WorkoutReturn />
     </main>

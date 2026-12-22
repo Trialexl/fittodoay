@@ -3,19 +3,40 @@ import { useAuth } from '@/state/AuthContext';
 import { apiFetch } from '@/lib/api';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
-import { count,useList, dateLabel, muted } from './common';
+import { count, useList, dateLabel, muted } from './common';
 import { SocialAvatar } from './SocialAvatar';
+import { useMotivation, useMotivationWrite } from './motivation';
 import type { Notice } from './types';
 export function Header({
   open,
   workout,
+  accepted,
 }: {
   open: (id: number) => void;
   workout: (id: number) => void;
+  accepted: (id: number) => void;
 }) {
   const { user, token } = useAuth();
   const list = useList<Notice>('/api/social/notifications/');
-  const unread = list.data?.unread_count ?? 0;
+  const { invites } = useMotivation();
+  const write = useMotivationWrite();
+  const [inviteError, setInviteError] = useState(false);
+  const unread = (list.data?.unread_count ?? 0) + invites.length;
+  async function respond(id: number, accept: boolean) {
+    setBusy(true);
+    setInviteError(false);
+    try {
+      await write(`challenges/${id}/respond`, { accept });
+      if (accept) {
+        setShow(false);
+        accepted(id);
+      }
+    } catch {
+      setInviteError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -98,7 +119,30 @@ export function Header({
         title="Уведомления"
         className="max-w-lg"
       >
-        {unread > 0 && (
+        {inviteError && <p role="alert">Не удалось ответить на приглашение.</p>}
+        {invites.map((game) => (
+          <article key={game.id} className="motivation mc-card">
+            <h3>
+              Приглашение в {game.kind === 'team' ? 'команду' : 'соревнование'} «{game.title}»
+            </h3>
+            <p>
+              Цель — {count(game.goal, 'тренировка', 'тренировки', 'тренировок')} за 7 дней{' '}
+              {game.kind === 'team' ? 'на всех' : 'на человека'}. Участники увидят ваш счёт, но
+              не содержание тренировок.
+            </p>
+            <button
+              className="mc-primary"
+              disabled={busy}
+              onClick={() => respond(game.id, true)}
+            >
+              Принять
+            </button>
+            <button disabled={busy} onClick={() => respond(game.id, false)}>
+              Отклонить
+            </button>
+          </article>
+        ))}
+        {(list.data?.unread_count ?? 0) > 0 && (
           <Button
             variant="secondary"
             disabled={busy}
@@ -109,7 +153,7 @@ export function Header({
           </Button>
         )}
         {error && <p role="alert">Не удалось отметить прочитанным.</p>}
-        {list.data && !list.items.length && <p>Пока нет уведомлений.</p>}
+        {!invites.length && list.data && !list.items.length && <p>Пока нет уведомлений.</p>}
         {list.items.map((n) => (
           <button
             key={n.id}
@@ -125,14 +169,15 @@ export function Header({
             )}
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <strong className="block">{n.actor?.display_name}</strong>
-              <span className={n.is_read ? '' : 'font-semibold'}>{n.kind==='like' && n.count>1?count(n.count,'отметка','отметки','отметок')+' «Нравится»':n.message}</span>
+              <span className={n.is_read ? '' : 'font-semibold'}>
+                {n.kind === 'like' && n.count > 1
+                  ? count(n.count, 'отметка', 'отметки', 'отметок') + ' «Нравится»'
+                  : n.message}
+              </span>
               <span className={'block ' + muted}>{dateLabel(n.created_at)}</span>
             </span>
             {!n.is_read && (
-              <span
-                aria-label="Не прочитано"
-                className="h-2 w-2 rounded-full bg-primary"
-              />
+              <span aria-label="Не прочитано" className="h-2 w-2 rounded-full bg-primary" />
             )}
           </button>
         ))}

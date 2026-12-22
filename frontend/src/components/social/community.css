@@ -30,9 +30,18 @@
   color: inherit;
   border-color: var(--aqua);
 }
+.community [aria-label='Разделы сообщества'] {
+  flex: 1;
+  justify-content: space-around;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
 .community [aria-label='Разделы сообщества'] button {
-  font-size: 19px;
-  font-weight: 800;
+  font-size: clamp(12px, 3.8vw, 14px);
+  font-weight: 600;
+}
+.community [aria-label='Разделы сообщества'] button[aria-selected='true'] {
+  color: var(--aqua);
 }
 .community .new-post,
 .athletes b {
@@ -369,4 +378,152 @@ body:has(.community [role='dialog']) {
   .post-actions button {
     gap: 4px;
   }
+}
+.motivation {
+  font-size: 14px;
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+  --gold: #925700;
+}
+[data-theme='dark'] .motivation {
+  --gold: #ffcf74;
+  --aqua: #42e7de;
+  --panel: #191f2b;
+}
+.motivation h2 {
+  font-size: 19px;
+  letter-spacing: -0.45px;
+  font-weight: 700;
+}
+.motivation h3 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.motivation small,
+.motivation p {
+  color: var(--sub);
+  line-height: 1.5;
+  display: block;
+}
+.motivation small {
+  font-size: 12px;
+}
+.motivation p {
+  margin: 9px 0;
+}
+.motivation button {
+  min-height: 42px;
+}
+.motivation button:disabled {
+  opacity: 0.55;
+}
+.mc-line,
+.mc-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.mc-heading {
+  margin: 16px 0 6px;
+}
+.mc-aqua {
+  color: var(--aqua);
+}
+.mc-gold {
+  color: var(--gold);
+}
+.mc-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 15px;
+  width: 100%;
+  margin-bottom: 10px;
+  text-align: left;
+}
+.mc-hero {
+  background:
+    linear-gradient(100deg, #13232c 15%, #13222ae0 48%, #11202977),
+    url('/motivation.jpg') center/cover;
+  padding: 19px;
+  border-color: #264149;
+  color: white;
+}
+.mc-hero small {
+  color: #d1dae4;
+}
+.mc-hero button {
+  min-height: 32px;
+}
+.mc-ring {
+  padding: 7px;
+  border-radius: 50%;
+}
+.mc-ring b {
+  width: 72px;
+  height: 72px;
+  background: #12232bf2;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 23px;
+}
+.mc-board {
+  padding: 3px 12px;
+}
+.mc-person {
+  min-height: 57px;
+  padding: 8px 0;
+}
+.mc-person + .mc-person {
+  border-top: 1px solid var(--line);
+}
+.mc-person strong {
+  min-width: 18px;
+  text-align: center;
+}
+.mc-chip,
+.mc-primary {
+  background: color-mix(in srgb, var(--aqua) 14%, transparent);
+  color: var(--aqua);
+  font-weight: 600;
+  border-radius: 13px;
+  padding: 8px 13px;
+}
+.mc-primary {
+  background: #42e7de;
+  color: #09262a;
+  width: 100%;
+  text-align: center;
+}
+.mc-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  width: 41px;
+  height: 41px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.mc-bar,
+.mc-bar > span {
+  display: block;
+  height: 6px;
+  border-radius: 9px;
+  background: var(--line);
+}
+.mc-bar {
+  margin: 13px 0 8px;
+}
+.mc-bar > span {
+  background: var(--aqua);
+}
+.mc-field {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--panel);
 }

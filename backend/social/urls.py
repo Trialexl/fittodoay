@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import motivation
 from .views import (
     BlockView,
     BlockedView,
@@ -33,6 +34,10 @@ from .views import (
 app_name = "social"
 
 urlpatterns = [
+    path("motivation/challenges/", motivation.ChallengeView.as_view()),
+    path("motivation/challenges/<int:pk>/respond/", motivation.RespondView.as_view()),
+    path("motivation/", motivation.MotivationView.as_view()),
+    path("motivation/ranking/", motivation.RankingView.as_view()),
     path("workouts/<int:day_id>/fire/", WorkoutFireView.as_view(), name="workout-fire"),
     path("workouts/<int:day_id>/photo/", WorkoutPhotoView.as_view(), name="workout-photo"),
     path("profile/<int:user_id>/workouts/", FeedView.as_view(), name="profile-workouts"),

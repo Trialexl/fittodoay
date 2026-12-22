@@ -108,7 +108,7 @@
 [data-design="v2"] .modern-account-name strong { font-size: 11px; font-weight: 550; }
 [data-design="v2"] .modern-account-name > span { color: #9aa3b6; font-size: 9px; overflow-wrap: anywhere; }
 [data-design="v2"] .modern-account > .modern-icon-button { width: 28px; height: 32px; padding: 5px; border: 0; background: transparent; color: #aeb7c9; }
-[data-design="v2"] .modern-bottom-nav, [data-design="v2"] .modern-mobile-more { display: none; }
+.modern-bottom-nav, [data-design="v2"] .modern-mobile-more { display: none; }
 [data-design="v2"] .modern-text-link { font-size: 13px; font-weight: 600; }
 /* Training overview and set controls */
 [data-design="v2"] .session-overview { margin-bottom: 26px; }
@@ -254,13 +254,14 @@
   [data-design="v2"] .modern-sidebar, [data-design="v2"] .modern-location { display: none; }
   [data-design="v2"] .modern-topbar { height: 64px; padding-inline: 20px; }
   [data-design="v2"] .modern-topbar-actions > .modern-avatar { display: none; }
+  [data-design="v1"] .app-frame[data-navigation="app"] .app-content { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
   [data-design="v2"] .app-content { padding-top: 90px; padding-bottom: calc(208px + env(safe-area-inset-bottom)); }
-  [data-design="v2"] .modern-bottom-nav { position: fixed; inset: auto 0 0; z-index: 35; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: rgb(var(--color-surface) / .98); border-top: 1px solid rgb(var(--color-border)); padding: 7px 8px calc(8px + env(safe-area-inset-bottom)); }
-  [data-design="v2"] .modern-bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; font-size: 9px; color: rgb(var(--color-text-muted)); padding: 3px 0; }
-  [data-design="v2"] .modern-bottom-nav a > span:first-child { display: grid; place-items: center; width: 45px; height: 27px; border-radius: 9px; }
-  [data-design="v2"] .modern-bottom-nav svg { width: 21px; height: 21px; }
-  [data-design="v2"] .modern-bottom-nav a[aria-current="page"] { color: rgb(var(--color-text)); font-weight: 650; }
-  [data-design="v2"] .modern-bottom-nav a[aria-current="page"] > span:first-child { color: rgb(var(--color-primary)); background: rgb(var(--color-primary) / .1); }
+  .modern-bottom-nav { position: fixed; inset: auto 0 0; z-index: 35; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: rgb(var(--color-surface) / .98); border-top: 1px solid rgb(var(--color-border)); padding: 7px 8px calc(8px + env(safe-area-inset-bottom)); }
+  .modern-bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; font-size: 9px; color: rgb(var(--color-text-muted)); padding: 3px 0; }
+  .modern-bottom-nav a > span:first-child { display: grid; place-items: center; width: 45px; height: 27px; border-radius: 9px; }
+  .modern-bottom-nav svg { width: 21px; height: 21px; }
+  .modern-bottom-nav a[aria-current="page"] { color: rgb(var(--color-text)); font-weight: 650; }
+  .modern-bottom-nav a[aria-current="page"] > span:first-child { color: rgb(var(--color-primary)); background: rgb(var(--color-primary) / .1); }
   [data-design="v2"] .modern-mobile-more { display: block; position: fixed; top: 16px; right: 74px; z-index: 40; }
   [data-design="v2"] .modern-mobile-more summary { cursor: pointer; list-style: none; font-size: 11px; padding: 6px 10px; border: 1px solid rgb(var(--color-border)); border-radius: 8px; background: rgb(var(--color-surface)); }
   [data-design="v2"] .modern-mobile-more summary::-webkit-details-marker { display: none; }
@@ -268,10 +269,10 @@
   [data-design="v2"] .modern-mobile-more:not([open]) > div { display: none; }
   [data-design="v2"] .modern-mobile-more p { overflow-wrap: anywhere; color: rgb(var(--color-text-muted)); font-size: 10px; }
   [data-design="v2"] .modern-mobile-more button { text-align: left; min-height: 38px; }
-  [data-design="v2"] .app-frame[data-navigation="app"] .global-music-player { bottom: calc(73px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
-  [data-design="v2"] .timer-collapsed { bottom: calc(180px + env(safe-area-inset-bottom)); }
-  [data-design="v2"] .playlist-dialog { bottom: calc(158px + env(safe-area-inset-bottom)); }
-  [data-design="v2"] .playlist-dialog .ui-dialog-panel { max-height: calc(100dvh - 174px - env(safe-area-inset-bottom)); }
+  .app-frame[data-navigation="app"] .global-music-player { bottom: calc(73px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
+  .app-frame[data-navigation="app"] .timer-collapsed { bottom: calc(180px + env(safe-area-inset-bottom)); }
+  .app-frame[data-navigation="app"] .playlist-dialog { bottom: calc(158px + env(safe-area-inset-bottom)); }
+  .app-frame[data-navigation="app"] .playlist-dialog .ui-dialog-panel { max-height: calc(100dvh - 174px - env(safe-area-inset-bottom)); }
 }
 @media (max-width: 800px) {
   [data-design="v2"] .session-dashboard { grid-template-columns: minmax(0, 1fr); }

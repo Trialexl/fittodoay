@@ -162,3 +162,34 @@ class Block(models.Model):
             models.UniqueConstraint(fields=["owner", "target"], name="unique_block_pair"),
             models.CheckConstraint(condition=~Q(owner=F("target")), name="no_self_block"),
         ]
+
+
+class RankingParticipant(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+
+
+class Challenge(models.Model):
+    class Kind(models.TextChoices):
+        PERSONAL = "personal", "Личный"
+        RACE = "race", "Соревновательный"
+        TEAM = "team", "Командный"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=44)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    goal = models.PositiveSmallIntegerField()
+    start = models.DateField()
+
+
+class ChallengeInvite(models.Model):
+    challenge = models.ForeignKey(Challenge, related_name="invites", on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # Losing either follow revokes access permanently, even after re-following.
+    outgoing = models.ForeignKey(Follow, related_name="+", on_delete=models.CASCADE)
+    incoming = models.ForeignKey(Follow, related_name="+", on_delete=models.CASCADE)
+    accepted_on = models.DateField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["challenge", "user"], name="unique_challenge_invite")
+        ]

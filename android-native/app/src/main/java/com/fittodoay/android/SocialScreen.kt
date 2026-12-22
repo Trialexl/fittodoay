@@ -3,6 +3,8 @@ package com.fittodoay.android
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
@@ -38,7 +40,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 internal const val DEFAULT_SOCIAL_TAB = "feed"
-internal val SOCIAL_TABS = listOf("feed" to "Лента", "friends" to "Друзья")
+internal val SOCIAL_TABS = listOf("feed" to "Лента", "friends" to "Друзья", "motivation" to "Соревнования")
 private val peopleTabs = listOf("friends" to "Взаимные", "search" to "Поиск", "followers" to "Подписчики", "following" to "Подписки", "follow-requests" to "Запросы")
 
 @Composable fun SocialScreen(model: AppModel, headerInAppBar: Boolean = false) {
@@ -46,6 +48,9 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
     var section by rememberSaveable { mutableStateOf("friends") }
     var overlay by model.socialOverlay
     val pages = rememberSaveableStateHolder()
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var ranking by rememberSaveable { mutableStateOf(false) }
+    var challengeId by rememberSaveable { mutableIntStateOf(0) }
     if (!model.socialOnline) {
         LazyPage { item { SocialState("Нет подключения", "Сообщество работает только онлайн. Подключитесь к интернету и обновите экран.", Icons.Outlined.CloudOff) } }
         return
@@ -53,24 +58,34 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
     fun back() { overlay = if (overlay == "publications" || overlay == "privacy") "profile" else "" }
     BackHandler(overlay.isNotEmpty()) { back() }
     fun friends(key: String) { tab = "friends"; section = key; overlay = "" }
-    val key = overlay.ifEmpty { if (tab == "feed") tab else section }
+    val key = overlay.ifEmpty { if (tab == "friends") section else tab }
     LaunchedEffect(key, model.refreshing) {
         if (key == "publications" && overlay == "publications") model.refreshMyPublications()
         if (!model.refreshing && key in listOf("shareable", "friends", "followers", "following", "follow-requests")) model.loadSocialList(key)
     }
+    LaunchedEffect(key) {
+        if (key in listOf("motivation", "notifications", "profile") && !model.socialBusy("motivation")) model.loadMotivation()
+    }
+    if (creating) ChallengeCreator(model, dismiss = { creating = false }) {
+        creating = false
+        tab = "motivation"
+    }
+    if (ranking) RankingDetail(model) { ranking = false }
+    if (challengeId != 0) ChallengeDetail(model, challengeId) { challengeId = 0 }
     val own = parseSocialUser(model.socialProfile)
     if (key == "profile") LoadProfilePosts(model, model.socialProfile)
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (overlay.isEmpty()) {
-                SOCIAL_TABS.forEach { (id, label) ->
-                    Column(Modifier.clickable { tab = id }.padding(end = 20.dp)) {
-                        Text(label, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold, color = if (tab == id) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Box(Modifier.width(54.dp).height(3.dp).background(if (tab == id) aqua else Color.Transparent))
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                    SOCIAL_TABS.forEach { (id, label) ->
+                        Column(Modifier.clickable { tab = id }.padding(end = 12.dp)) {
+                            Text(label, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold, color = if (tab == id) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(Modifier.width(54.dp).height(3.dp).background(if (tab == id) aqua else Color.Transparent))
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 FilledIconButton(onClick = { overlay = "shareable" }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = aqua, contentColor = MaterialTheme.colorScheme.background)) {
                     Icon(Icons.Outlined.Add, "Выбрать тренировку")
                 }
@@ -103,6 +118,8 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
         pages.SaveableStateProvider(key) {
             LazyPage {
                 when (key) {
+                    "motivation" -> competitionContent(model, { overlay = "profile" }, { ranking = true },
+                        { creating = true }, { challengeId = it })
                     "feed" -> {
                         val feed = model.socialList(key).rows
                         item("athletes") { Athletes(model, feed, own) { overlay = "shareable" } }
@@ -133,7 +150,7 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                         }
                     }
                     "profile" -> {
-                        sportsContent(model, model.socialProfile) {
+                        sportsContent(model, model.socialProfile, own = true) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                 TextButton(onClick = { overlay = "privacy" }) { Text("Приватность и фото") }
                                 TextButton(onClick = { overlay = "publications" }) { Text("Мои публикации") }
@@ -157,7 +174,14 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                             }
                         }
                     }
-                    "notifications" -> socialNotificationsContent(model) { friends("follow-requests") }
+                    "notifications" -> {
+                        challengeInvitations(model) { challengeId = it }
+                        socialNotificationsContent(model) { friends("follow-requests") }
+                    }
+                    "friends" -> {
+                        item { OutlinedButton(onClick = { creating = true }) { Text("Создать челлендж") } }
+                        socialPeopleContent(model, key)
+                    }
                     else -> socialPeopleContent(model, key)
                 }
                 socialMore(model, key)
@@ -190,7 +214,7 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
     }
 }
 
-private fun LazyListScope.sportsContent(model: AppModel, profile: JSONObject, actions: @Composable () -> Unit) {
+private fun LazyListScope.sportsContent(model: AppModel, profile: JSONObject, own: Boolean = false, actions: @Composable () -> Unit) {
     val user = parseSocialUser(profile)
     val data = sportsProfile(profile)
     val key = "profile:${user.id}"
@@ -216,6 +240,7 @@ private fun LazyListScope.sportsContent(model: AppModel, profile: JSONObject, ac
             }
         }
     }
+    if (own) item { MyAwards(model) }
     if (data == null) return
     if (data.days.isNotEmpty()) item {
         FitCard(padding = 14.dp) {
@@ -256,7 +281,7 @@ private fun LazyListScope.sportsContent(model: AppModel, profile: JSONObject, ac
     socialMore(model, key)
 }
 
-private fun LazyListScope.socialMore(model: AppModel, key: String) {
+internal fun LazyListScope.socialMore(model: AppModel, key: String) {
     if (model.socialBusy("page-$key")) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
     else if (model.socialList(key).next != null) item {
         OutlinedButton(onClick = { model.loadSocialList(key, more = true) }, modifier = Modifier.fillMaxWidth()) { Text("Показать ещё") }
@@ -338,7 +363,7 @@ private fun LazyListScope.socialPeopleContent(model: AppModel, key: String) {
 
 private fun LazyListScope.socialNotificationsContent(model: AppModel, requests: () -> Unit) {
     val notes = model.socialList("notifications").rows
-    if (notes.isEmpty() && !model.refreshing) item { SocialState("Уведомлений нет", "Лайки, комментарии и запросы появятся здесь.", Icons.Outlined.NotificationsNone) }
+    if (notes.isEmpty() && model.motivation?.invitations?.isEmpty() == true && !model.refreshing) item { SocialState("Уведомлений нет", "Лайки, комментарии и запросы появятся здесь.", Icons.Outlined.NotificationsNone) }
     items(notes, key = { it.getInt("id") }) { note ->
         val parsed = parseSocialNotifications(JSONArray().put(note)).items.first()
         val target = socialDestination(note)
@@ -555,9 +580,7 @@ internal val audiences = listOf("friends" to "Друзья", "followers" to "П�
     var overlay by model.socialOverlay
     val own = parseSocialUser(model.socialProfile)
     IconButton(onClick = { overlay = "notifications" }) {
-        BadgedBox(badge = {
-            if (model.socialUnreadCount > 0) Badge { Text(if (model.socialUnreadCount > 99) "99+" else model.socialUnreadCount.toString()) }
-        }) { Icon(Icons.Outlined.NotificationsNone, "Уведомления") }
+        CommunityBadge(model, Screen.Social) { Icon(Icons.Outlined.NotificationsNone, "Уведомления") }
     }
     IconButton(onClick = { overlay = "profile" }, modifier = Modifier.semantics { contentDescription = "Мой профиль" }) {
         if (own.avatarUrl.isBlank() && own.nickname.isBlank() && own.displayName == "Пользователь") Icon(Icons.Outlined.AccountCircle, null)

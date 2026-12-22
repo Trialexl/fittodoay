@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         if (message == null) snackbar.currentSnackbarData?.dismiss()
         else snackbar.showSnackbar(message, withDismissAction = true)
     }
+    LaunchedEffect(model.token) { model.preloadCommunityBadge() }
     val screenState = key(model.token) { rememberSaveableStateHolder() }
     BackHandler(enabled = model.token.isNotEmpty() && model.screen != Screen.Workout) { model.navigate(model.screen.backDestination()) }
     val view = LocalView.current
@@ -136,7 +137,7 @@ class MainActivity : ComponentActivity() {
                     if (!wide) NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp, modifier = Modifier.heightIn(min = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 96.dp else 72.dp).testTag("bottom-navigation"), windowInsets = WindowInsets(0, 0, 0, 0)) { mainDestinations.forEachIndexed { i, screen ->
                         NavigationBarItem(selected = screen == model.screen.parentDestination(),
                             modifier = Modifier.semantics { contentDescription = screen.title },
-                            onClick = { model.navigate(screen) }, icon = { Icon(icons[i], null, Modifier.size(24.dp)) },
+                            onClick = { model.navigate(screen) }, icon = { CommunityBadge(model, screen) { Icon(icons[i], null, Modifier.size(24.dp)) } },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = accent.copy(alpha = .09f), selectedIconColor = accent, selectedTextColor = scheme.onSurface, unselectedIconColor = scheme.onSurfaceVariant),
                             label = { Text(when(screen) { Screen.Workout -> "Сегодня"; Screen.Programs -> "Планы"; Screen.Analytics -> "Прогресс"; Screen.Assistant -> if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) "ИИ" else screen.title; else -> screen.title }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp) }, alwaysShowLabel = true)
                     } }
@@ -151,7 +152,7 @@ class MainActivity : ComponentActivity() {
                     mainDestinations.forEachIndexed { index, screen ->
                         NavigationRailItem(selected = model.screen.parentDestination() == screen, onClick = { model.navigate(screen) },
                             modifier = Modifier.semantics { contentDescription = screen.title },
-                            icon = { Icon(icons[index], null) }, label = { Text(screen.title, style = MaterialTheme.typography.labelMedium) })
+                            icon = { CommunityBadge(model, screen) { Icon(icons[index], null) } }, label = { Text(screen.title, style = MaterialTheme.typography.labelMedium) })
                     }
                 }
             Column(Modifier.weight(1f).fillMaxHeight().imePadding()) {
