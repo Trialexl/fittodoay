@@ -92,7 +92,8 @@ compose config -q
 declare -A old ref target
 for s in backend frontend; do
   old[$s]=$(running_image "$s")
-  ref[$s]=$(compose config --images | awk -v r="trialexl/fittodoay-$s:" '$0==r||index($0,"/"r)>0 {print; exit}')
+  ref[$s]=$(compose config --images | awk -v r="trialexl/fittodoay-$s:" 'index($0,r) && !found {print; found=1}')
+  [[ $? == 0 && -n ${ref[$s]} ]]
   ref[$s]=${ref[$s]#docker.io/}
   [[ ${ref[$s]} == trialexl/fittodoay-$s:* ]]
   [[ -n ${old[$s]} ]]
