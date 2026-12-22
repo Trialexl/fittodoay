@@ -224,17 +224,23 @@ sudo ufw status verbose
 
 На VPS выполните:
 
+Скрипт обновляет только образы приложения и не перезапускает инфраструктуру без необходимости.
+
+Перед обновлением сохраняются образы текущего релиза с временными тегами отката. Backend запускается и проверяет миграции **раньше**, чем перезапускается обработчик видео и frontend — оба backend-процесса выполняют миграции при старте.
+
+После запуска проверяются состояние и число перезапусков контейнеров, миграции, Django check, HTTPS-страницы, OAuth metadata и защищённый social API. Только после успешной проверки удаляются старые rollback-теги FitTODOay: остаётся один предыдущий комплект образов. `docker image prune -f` вызывается только для удаления действительно dangling images. При ошибке проверки новые rollback-теги не удаляются.
+
 ```bash
 ./update-server.sh
 ```
 
-Скрипт делает fast-forward-only Git update, скачивает images, запускает production Compose с `--no-build`, удаляет orphan containers, чистит dangling images и показывает статус сервисов.
+Повторный запуск во время уже выполняющегося обновления блокируется. Нужен чистый рабочий каталог ветки `main` и доступный HTTPS `PUBLIC_APP_URL`.
 
-Ручной эквивалент:
+Обычные образы Redis, Caddy и PostgreSQL обновляются отдельно, осознанно и без `--remove-orphans`:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --remove-orphans
+docker compose -f docker-compose.yml -f docker-compose.prod.yml pull redis caddy
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --no-build redis caddy
 ```
 
 Перед запуском ASGI backend entrypoint автоматически применяет миграции Django и собирает static files.
