@@ -77,6 +77,35 @@ private fun timerExercise(state: JSONObject?) = state?.optJSONObject("exercise")
         }
     }
 }
+// This dock only observes the existing timer. AppModel still owns signals and autosave.
+@Composable internal fun CommunityWorkoutDock(model: AppModel) {
+    if (model.workoutTimerActive && !model.timerCollapsed) return
+    val execution = model.executionUntil > 0
+    val pending = if (execution) model.executionState() else model.restPending
+    val deadline = if (execution) model.executionUntil else model.restUntil
+    val progress = remember(model.plan, model.date) {
+        model.plan.takeIf { it.text("date") == model.date && it.text("status") !in finishedStatuses }?.let(::workoutProgress)
+    }
+    val strip = communityReturn(pending, deadline, execution, progress) ?: return
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("community-return"),
+        shape = RoundedCornerShape(16.dp), color = Color(0xff153e3d), contentColor = Color.White,
+        border = BorderStroke(1.dp, Color(0xff32736c))) {
+        Row(Modifier.clickable {
+            pending?.text("date")?.takeIf(String::isNotBlank)?.let { model.date = it }
+            model.navigate(Screen.Workout)
+        }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.FitnessCenter, null)
+            Column(Modifier.weight(1f)) {
+                Text(strip.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${strip.phase} · вернуться", style = MaterialTheme.typography.bodySmall, color = Color(0xffb5e3dd))
+            }
+            if (strip.deadline > 0) Text(clock(remaining(strip.deadline)), color = Color(0xff54efdb), style = MaterialTheme.typography.titleLarge)
+            Icon(Icons.Outlined.ChevronRight, "Вернуться к тренировке")
+        }
+    }
+}
+
 @Composable fun MinimizedWorkoutTimer(model: AppModel) {
     if (!model.workoutTimerActive || !model.timerCollapsed) return
     val execution = model.executionUntil > 0

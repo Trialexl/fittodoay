@@ -28,6 +28,11 @@ data class SocialFeedItem(
     val tonnage: Double,
     val liked: Boolean,
     val likeCount: Int,
+    val fired: Boolean,
+    val fireCount: Int,
+    val latestComment: SocialComment?,
+    val record: String?,
+    val photoPath: String?,
     val commentCount: Int,
     val user: SocialUser,
     val raw: JSONObject,
@@ -85,11 +90,18 @@ fun parseSocialFeed(value: Any): List<SocialFeedItem> = value.rows().map { row -
         exerciseCount = row.optInt("exercise_count", -1).takeIf { it >= 0 },
         completion = row.optInt("completion_percent", -1).takeIf { it in 0..100 },
         tonnage = row.optDouble("tonnage", 0.0),
-        showTonnage = if (row.has("tonnage")) !row.isNull("tonnage") else true,
+        showTonnage = !row.isNull("tonnage") && row.optBoolean("show_tonnage", true),
         caption = row.text("caption"),
         audience = row.text("audience", "followers"),
         published = row.optBoolean("published", true),
         durationMinutes = row.text("duration_minutes").toIntOrNull()?.takeIf { it >= 0 },
+        fired = row.optBoolean("fired_by_me"),
+        fireCount = row.optInt("fire_count"),
+        latestComment = row.optJSONObject("latest_comment")?.let { parseSocialComments(JSONArray().put(it)).single() },
+        record = row.optJSONObject("record")?.takeIf { row.optBoolean("show_weights", true) }?.let(::recordLabel),
+        photoPath = row.text("photo_url").takeIf(String::isNotBlank)?.let {
+            "/api/social/workouts/${row.optInt("id")}/photo/"
+        },
         liked = row.optBoolean("liked_by_me"),
         likeCount = row.optInt("like_count"),
         commentCount = row.optInt("comment_count"),
@@ -247,4 +259,55 @@ internal suspend fun Api.changeConnection(row: JSONObject, action: ConnectionAct
         ConnectionAction.Block -> call("/api/social/users/$id/block/", "POST")
         ConnectionAction.Unblock -> call("/api/social/users/$id/block/", "DELETE")
     }
+}
+internal fun activeAthletes(rows: List<JSONObject>, own: Int) = parseSocialFeed(JSONArray(rows))
+    .filter { it.published && it.user.id > 0 && it.user.id != own }
+    .distinctBy { it.user.id }
+
+internal fun recordLabel(record: JSONObject): String? {
+    val name = record.text("exercise_name").takeIf(String::isNotBlank) ?: return null
+    val weight = record.text("weight").toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString() ?: return null
+    val reps = record.optInt("reps").takeIf { it > 0 }
+    return "$name · ${weight.replace('.', ',')} кг" + (reps?.let { " × $it" } ?: "")
+}
+
+internal fun SocialComment.replyPrefix() = "@${user.nickname.ifBlank { user.displayName }} "
+
+internal fun applySocialFire(item: JSONObject, result: JSONObject) = JSONObject(item.toString())
+    .put("fired_by_me", result.getBoolean("fired")).put("fire_count", result.getInt("fire_count"))
+internal data class SportsProfile(
+    val days: List<Pair<LocalDate, Int>>,
+    val streak: Int?,
+    val records: List<Pair<String, String>>,
+)
+
+internal fun sportsProfile(profile: JSONObject, today: LocalDate = LocalDate.now()): SportsProfile? {
+    val stats = profile.optJSONObject("stats") ?: return null
+    val activity = stats.array("activity").associate { it.text("date") to it.optInt("set_count") }
+    val days = if (stats.optJSONArray("activity") == null) emptyList() else (83L downTo 0L).map {
+        val day = today.minusDays(it)
+        day to (activity[day.toString()] ?: 0)
+    }
+    return SportsProfile(days, stats.optInt("weekly_streak", -1).takeIf { it >= 0 },
+        stats.array("records").mapNotNull { row -> recordLabel(row)?.let { it to row.text("date") } }.take(3))
+}
+
+internal fun socialListPath(key: String): String? = when (key) {
+    "friends", "blocked", "followers", "following", "follow-requests", "feed", "notifications", "publications", "shareable" -> "/api/social/$key/"
+    else -> key.takeIf { it.startsWith("profile:") }?.substringAfter(':')?.toIntOrNull()?.takeIf { it > 0 }
+        ?.let { "/api/social/profile/$it/workouts/" }
+}
+internal data class CommunityReturn(val title: String, val phase: String, val deadline: Long)
+
+internal fun communityReturn(pending: JSONObject?, deadline: Long, execution: Boolean, progress: WorkoutProgress?): CommunityReturn? {
+    if (pending == null && deadline <= 0) {
+        if (progress?.canFinish != true) return null
+        return CommunityReturn("Подходы · ${progress.doneSets}/${progress.totalSets}", "Тренировка", 0)
+    }
+    val exercise = pending?.optJSONObject("exercise")
+    val name = exercise?.optJSONObject("source")?.text("name").orEmpty().ifBlank { "Тренировка" }
+    val count = exercise?.array("sets")?.size ?: 0
+    val index = pending?.optJSONObject("set")?.optInt("set_index") ?: 0
+    val title = if (index in 1..count) "$name · $index/$count" else name
+    return CommunityReturn(title, if (execution) "Выполнение" else "Отдых", deadline)
 }

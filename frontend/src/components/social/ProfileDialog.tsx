@@ -1,8 +1,9 @@
-import {Publications} from './Publication';
-import {Invite} from './Invite';
-import { useEffect, useState } from 'react';
-import useSWR,{useSWRConfig} from 'swr';
-import {Audience,Toggle} from './Visibility';
+import { FeedCard, useFeed } from './Feed';
+import { Publications } from './Publication';
+import { Invite } from './Invite';
+import { useEffect, useRef, useState } from 'react';
+import useSWR, { useSWRConfig } from 'swr';
+import { Audience, Toggle } from './Visibility';
 import { useAuth } from '@/state/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -10,7 +11,7 @@ import { Modal } from '@/components/ui/Modal';
 import { apiFetch } from '@/lib/api';
 import { SocialAvatar } from './SocialAvatar';
 import { count, muted } from './common';
-import { Follow,RelationshipAction,Blacklist } from './Friends';
+import { Follow, RelationshipAction, Blacklist } from './Friends';
 import type { Privacy, Profile } from './types';
 
 function AvatarEditor({
@@ -152,7 +153,9 @@ function Editor({
   saved: (value: Privacy) => void;
 }) {
   const { token } = useAuth();
-  const {mutate:refresh}=useSWRConfig();const [hideAll,setHideAll]=useState(false);const [form, setForm] = useState(initial);
+  const { mutate: refresh } = useSWRConfig();
+  const [hideAll, setHideAll] = useState(false);
+  const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -175,11 +178,28 @@ function Editor({
           display_name: form.display_name.trim(),
           nickname: form.nickname || null,
           follow_policy: form.follow_policy,
-          workout_visibility: hideAll || form.workout_visibility!==initial.workout_visibility?form.workout_visibility:undefined,
- auto_publish:form.auto_publish,show_weights:form.show_weights,show_tonnage:form.show_tonnage,notify_workouts:form.notify_workouts,
+          workout_visibility:
+            hideAll || form.workout_visibility !== initial.workout_visibility
+              ? form.workout_visibility
+              : undefined,
+          auto_publish: form.auto_publish,
+          show_weights: form.show_weights,
+          show_tonnage: form.show_tonnage,
+          notify_workouts: form.notify_workouts,
         }),
       });
-      if(hideAll)void refresh(k=>typeof k==='string'&&/^\/api\/social\/(publications|feed|workouts)\//.test(k),undefined,{revalidate:true});setHideAll(false);saved(result);
+      if (hideAll)
+        void refresh(
+          (k) =>
+            typeof k === 'string' &&
+            /^\/api\/social\/(publications|feed|workouts|profile\/\d+\/workouts|shareable)\//.test(
+              k,
+            ),
+          undefined,
+          { revalidate: true },
+        );
+      setHideAll(false);
+      saved(result);
       setForm(result);
       setDone(true);
     } catch (e) {
@@ -213,15 +233,62 @@ function Editor({
       <p className={badNick ? 'text-sm text-red-500' : muted}>
         Необязательно. От 3 до 30 символов: латинские буквы, цифры и _.
       </p>
-<Audience value={form.workout_visibility} friends={initial.friends_count} change={v=>{setHideAll(v==='nobody');edit(v==='nobody'?{workout_visibility:v,auto_publish:false}:{workout_visibility:v})}}/>
- {form.workout_visibility==='nobody'&&initial.workout_visibility==='nobody'&&<Toggle label="Скрыть все публикации" checked={hideAll} change={v=>{setHideAll(v);edit({auto_publish:false})}}/>}
- {hideAll?<p role="alert">Сохранение скроет все публикации, включая архив. Обратно их можно открыть только вручную.</p>:<p className={muted}>Новые настройки не публикуют прошлые тренировки.</p>}
- <Toggle label="Автопубликация" checked={form.auto_publish} disabled={form.workout_visibility==='nobody'} change={auto_publish=>edit({auto_publish})}/>
- <p className={muted}>Только после полного выполнения. Досрочные тренировки можно опубликовать вручную.</p>
- <Toggle label="Вес в подходах" checked={form.show_weights} change={show_weights=>edit({show_weights})}/>
- <Toggle label="Тоннаж" checked={form.show_tonnage} change={show_tonnage=>edit({show_tonnage})}/>
- <Toggle label="Уведомления о тренировках друзей" checked={form.notify_workouts} change={notify_workouts=>edit({notify_workouts})}/>
-       <fieldset>
+      <Audience
+        value={form.workout_visibility}
+        friends={initial.friends_count}
+        change={(v) => {
+          setHideAll(v === 'nobody');
+          edit(
+            v === 'nobody'
+              ? { workout_visibility: v, auto_publish: false }
+              : { workout_visibility: v },
+          );
+        }}
+      />
+      {form.workout_visibility === 'nobody' &&
+        initial.workout_visibility === 'nobody' && (
+          <Toggle
+            label="Скрыть все публикации"
+            checked={hideAll}
+            change={(v) => {
+              setHideAll(v);
+              edit({ auto_publish: false });
+            }}
+          />
+        )}
+      {hideAll ? (
+        <p role="alert">
+          Сохранение скроет все публикации, включая архив. Обратно их можно открыть только
+          вручную.
+        </p>
+      ) : (
+        <p className={muted}>Новые настройки не публикуют прошлые тренировки.</p>
+      )}
+      <Toggle
+        label="Автопубликация"
+        checked={form.auto_publish}
+        disabled={form.workout_visibility === 'nobody'}
+        change={(auto_publish) => edit({ auto_publish })}
+      />
+      <p className={muted}>
+        Только после полного выполнения. Досрочные тренировки можно опубликовать вручную.
+      </p>
+      <Toggle
+        label="Вес в подходах"
+        checked={form.show_weights}
+        change={(show_weights) => edit({ show_weights })}
+      />
+      <Toggle
+        label="Тоннаж"
+        checked={form.show_tonnage}
+        change={(show_tonnage) => edit({ show_tonnage })}
+      />
+      <Toggle
+        label="Уведомления о тренировках друзей"
+        checked={form.notify_workouts}
+        change={(notify_workouts) => edit({ notify_workouts })}
+      />
+      <fieldset>
         <legend className="font-semibold">Новые подписки</legend>
         {(['approval', 'open'] as const).map((value) => (
           <label key={value} className="flex min-h-11 items-center gap-2">
@@ -253,9 +320,111 @@ function Editor({
     </fieldset>
   );
 }
-export function ProfileDialog({ id, close }: { id: number; close: () => void }) {
+function Activity({ stats }: { stats: NonNullable<Profile['stats']> }) {
+  const byDate = new Map(stats.activity?.map((row) => [row.date, row.set_count]));
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - 83));
+  const offset = (start.getUTCDay() + 6) % 7;
+  return (
+    <>
+      <div className="sport-stats">
+        <span>
+          {count(stats.workouts_count, 'тренировка', 'тренировки', 'тренировок').replace(
+            ' ',
+            '\n',
+          )}
+        </span>
+        {stats.weekly_streak != null && (
+          <span>
+            {stats.weekly_streak}
+            {'\n'}нед. подряд
+          </span>
+        )}
+        {stats.records && (
+          <span>
+            {count(stats.records.length, 'рекорд', 'рекорда', 'рекордов').replace(
+              ' ',
+              '\n',
+            )}
+          </span>
+        )}
+      </div>
+      {stats.activity && (
+        <section className="activity">
+          <h3>Активность</h3>
+          <p className={muted}>Последние 12 недель · доступные публикации</p>
+          <div
+            className="activity-grid"
+            style={{ gridTemplateColumns: `repeat(${offset ? 13 : 12},minmax(0,1fr))` }}
+          >
+            {Array.from({ length: 84 }, (_, i) => {
+              const date = new Date(start.getTime() + i * 86400000)
+                .toISOString()
+                .slice(0, 10);
+              const sets = byDate.get(date) ?? 0;
+              const label = `${date} · ${count(sets, 'подход', 'подхода', 'подходов')}`;
+              return (
+                <span
+                  key={date}
+                  role="img"
+                  title={label}
+                  aria-label={label}
+                  style={{
+                    gridRow: ((i + offset) % 7) + 1,
+                    gridColumn: Math.floor((i + offset) / 7) + 1,
+                    background: sets ? 'var(--aqua)' : undefined,
+                    opacity: sets ? Math.min(1, 0.28 + sets / 24) : 1,
+                  }}
+                />
+              );
+            })}
+          </div>
+          <p className={muted}>Пн → Вс по вертикали · ярче — больше подходов</p>
+        </section>
+      )}
+      {!!stats.records?.length && (
+        <section className="activity">
+          <h3>Личные рекорды</h3>
+          {stats.records.map((row) => (
+            <div key={row.exercise_name} className="flex justify-between gap-2 py-2">
+              <span>
+                {row.exercise_name}
+                <small className="block">{row.date}</small>
+              </span>
+              <strong className="text-amber-700 dark:text-amber-200">
+                {row.weight} кг{row.reps != null ? ' × ' + row.reps : ''}
+              </strong>
+            </div>
+          ))}
+        </section>
+      )}
+      <div className={'flex flex-wrap justify-center gap-3 ' + muted}>
+        <span>
+          {count(stats.followers_count, 'подписчик', 'подписчика', 'подписчиков')}
+        </span>
+        <span>{count(stats.following_count, 'подписка', 'подписки', 'подписок')}</span>
+        <span>
+          {count(stats.likes_received, 'отметка', 'отметки', 'отметок')} «Нравится»
+        </span>
+      </div>
+    </>
+  );
+}
+export function ProfileDialog({
+  id,
+  close,
+  open,
+  workout,
+}: {
+  id: number;
+  close: () => void;
+  open: (id: number) => void;
+  workout: (id: number, discussion?: boolean) => void;
+}) {
   const { user, token, setUser } = useAuth();
   const own = user?.id === id;
+  const settings = useRef<HTMLHeadingElement>(null);
+  const identity = useRef<HTMLHeadingElement>(null);
   const {
     data: person,
     mutate,
@@ -267,6 +436,7 @@ export function ProfileDialog({ id, close }: { id: number; close: () => void }) 
     apiFetch(url, { token }),
   );
   const stats = person?.stats;
+  const posts = useFeed(person && !error ? `/api/social/profile/${id}/workouts/` : null);
   function avatar(avatar_url: string | null) {
     void mutate((current) => current && { ...current, avatar_url }, false);
     if (user && own) {
@@ -280,7 +450,7 @@ export function ProfileDialog({ id, close }: { id: number; close: () => void }) 
       open
       onClose={close}
       title={own ? 'Мой профиль' : 'Профиль'}
-      className="max-w-lg"
+      className="max-w-lg sports-profile"
     >
       <div className="space-y-4 [overflow-wrap:anywhere]">
         {error ? (
@@ -289,39 +459,75 @@ export function ProfileDialog({ id, close }: { id: number; close: () => void }) 
           <p>Загрузка…</p>
         ) : (
           <>
-            <div className="space-y-2 text-center">
-              {own ? (
-                <AvatarEditor profile={person} change={avatar} />
-              ) : (
-                <SocialAvatar
-                  size="lg"
-                  displayName={person.display_name}
-                  avatarUrl={person.avatar_url}
-                />
+            <div className="sport-identity">
+              <SocialAvatar
+                size="xl"
+                displayName={person.display_name}
+                avatarUrl={person.avatar_url}
+              />
+              <h3 tabIndex={-1} ref={identity}>
+                {person.display_name}
+              </h3>
+              {own && (
+                <button
+                  className="min-h-11 text-sm font-semibold text-[var(--aqua)]"
+                  aria-label="Настройки профиля"
+                  onClick={() => {
+                    settings.current?.focus();
+                    settings.current?.scrollIntoView?.({ block: 'start' });
+                  }}
+                >
+                  Изменить профиль
+                </button>
               )}
-              <h3 className="text-lg font-semibold">{person.display_name}</h3>
               {person.nickname && <p className={muted}>@{person.nickname}</p>}
-              {own?<><Invite/><Blacklist/></>:<><Follow person={person} /><RelationshipAction action="block" person={person} done={close}/></>}
+              {person.is_following && person.follows_me && (
+                <p className={muted}>Взаимная подписка</p>
+              )}
             </div>
-            {own&&<Publications/>}
             {stats ? (
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">
-                <span>
-                  {count(stats.workouts_count, 'тренировка', 'тренировки', 'тренировок')}
-                </span>
-                <span>
-                  {count(stats.likes_received, 'отметка', 'отметки', 'отметок')}{' '}
-                  «Нравится»
-                </span>
-                <span>
-                  {count(stats.followers_count, 'подписчик', 'подписчика', 'подписчиков')}
-                </span>
-                <span>
-                  {count(stats.following_count, 'подписка', 'подписки', 'подписок')}
-                </span>
-              </div>
+              <Activity stats={stats} />
             ) : (
               <p className={muted}>Статистика недоступна.</p>
+            )}
+            <div className="flex flex-wrap gap-2 items-start">
+              {own ? (
+                <>
+                  <Invite />
+                  <Blacklist />
+                  <Publications />
+                </>
+              ) : (
+                <>
+                  <Follow person={person} />
+                  <RelationshipAction action="block" person={person} done={close} />
+                </>
+              )}
+            </div>
+            <h3 className="text-lg font-bold">Последние публикации</h3>
+            {posts.items.map((item) => (
+              <FeedCard
+                key={item.id}
+                item={item}
+                open={(uid) => {
+                  if (uid !== id) open(uid);
+                  else identity.current?.focus();
+                }}
+                workout={workout}
+                update={posts.update}
+              />
+            ))}
+            {posts.data && !posts.items.length && (
+              <p className={muted}>Нет доступных публикаций.</p>
+            )}
+            {posts.controls}
+            {own && (
+              <>
+                <h3 tabIndex={-1} ref={settings} className="font-bold">
+                  Профиль и приватность
+                </h3>
+                <AvatarEditor profile={person} change={avatar} />
+              </>
             )}
             {own &&
               (privacy.error ? (

@@ -117,9 +117,12 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                     actions = { if (model.token.isNotEmpty()) {
+                        if (model.screen == Screen.Social) SocialHeaderActions(model)
+                        if (model.screen != Screen.Social || model.pendingCount > 0 || model.usingLocalData) {
                         IconButton(onClick = { syncInfo = true }, enabled = model.pendingCount > 0 || model.usingLocalData) {
                             Icon(if (model.workoutSync.error != null || model.usingLocalData) Icons.Outlined.CloudOff else if (model.pendingCount > 0) Icons.Outlined.CloudUpload else Icons.Outlined.CloudDone,
                                 if (model.pendingCount > 0) "Сохранено на устройстве, ожидает отправки: ${model.pendingCount}" else if (model.usingLocalData) "Показаны сохранённые данные" else "Все изменения отправлены", Modifier.size(18.dp))
+                        }
                         }
                         IconButton(onClick = { model.navigate(Screen.Settings) }, modifier = Modifier.padding(end = 8.dp).testTag("open-settings")) {
                             Icon(Icons.Outlined.Settings, "Настройки", Modifier.size(22.dp))
@@ -181,14 +184,14 @@ class MainActivity : ComponentActivity() {
                             if (destination == Screen.Technique) TechniqueScreen(model) else AssistantScreen(model)
                         }
                     }
-                    Screen.Social -> SocialScreen(model)
+                    Screen.Social -> SocialScreen(model, headerInAppBar = true)
                     Screen.Settings -> SettingsScreen(model)
                 } } }
                 }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 960.dp).fillMaxWidth()
                     .onSizeChanged { playerHeight = it.height }.testTag("floating-player-dock")) {
-                    MinimizedWorkoutTimer(model)
+                    if (model.screen == Screen.Social) CommunityWorkoutDock(model) else MinimizedWorkoutTimer(model)
                     if (model.screen == Screen.Workout) MiniPlayer(model, backdrop)
                 }
                 }

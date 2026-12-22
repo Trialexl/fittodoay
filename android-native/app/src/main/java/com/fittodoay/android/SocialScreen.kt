@@ -2,10 +2,11 @@ package com.fittodoay.android
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,56 +37,67 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-internal const val DEFAULT_SOCIAL_TAB = "friends"
+internal const val DEFAULT_SOCIAL_TAB = "feed"
 internal val SOCIAL_TABS = listOf("feed" to "Лента", "friends" to "Друзья")
 private val peopleTabs = listOf("friends" to "Взаимные", "search" to "Поиск", "followers" to "Подписчики", "following" to "Подписки", "follow-requests" to "Запросы")
 
-@Composable fun SocialScreen(model: AppModel) {
+@Composable fun SocialScreen(model: AppModel, headerInAppBar: Boolean = false) {
     var tab by rememberSaveable { mutableStateOf(DEFAULT_SOCIAL_TAB) }
     var section by rememberSaveable { mutableStateOf("friends") }
-    var overlay by rememberSaveable { mutableStateOf("") }
+    var overlay by model.socialOverlay
     val pages = rememberSaveableStateHolder()
     if (!model.socialOnline) {
         LazyPage { item { SocialState("Нет подключения", "Сообщество работает только онлайн. Подключитесь к интернету и обновите экран.", Icons.Outlined.CloudOff) } }
         return
     }
-    BackHandler(overlay.isNotEmpty()) { overlay = "" }
+    fun back() { overlay = if (overlay == "publications" || overlay == "privacy") "profile" else "" }
+    BackHandler(overlay.isNotEmpty()) { back() }
     fun friends(key: String) { tab = "friends"; section = key; overlay = "" }
     val key = overlay.ifEmpty { if (tab == "feed") tab else section }
     LaunchedEffect(key, model.refreshing) {
         if (key == "publications" && overlay == "publications") model.refreshMyPublications()
-        if (!model.refreshing && key in listOf("friends", "followers", "following", "follow-requests")) model.loadSocialList(key)
+        if (!model.refreshing && key in listOf("shareable", "friends", "followers", "following", "follow-requests")) model.loadSocialList(key)
     }
     val own = parseSocialUser(model.socialProfile)
+    if (key == "profile") LoadProfilePosts(model, model.socialProfile)
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (overlay.isEmpty()) {
-                Box(Modifier.weight(1f)) { SegmentedOptions(tab, SOCIAL_TABS) { tab = it } }
-                IconButton(onClick = { overlay = "notifications" }) {
-                    BadgedBox(badge = {
-                        if (model.socialUnreadCount > 0) Badge { Text(if (model.socialUnreadCount > 99) "99+" else model.socialUnreadCount.toString()) }
-                    }) { Icon(Icons.Outlined.NotificationsNone, "Уведомления") }
+                SOCIAL_TABS.forEach { (id, label) ->
+                    Column(Modifier.clickable { tab = id }.padding(end = 20.dp)) {
+                        Text(label, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold, color = if (tab == id) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.width(54.dp).height(3.dp).background(if (tab == id) aqua else Color.Transparent))
+                    }
                 }
-                IconButton(onClick = { overlay = "profile" }, modifier = Modifier.semantics { contentDescription = "Мой профиль" }) {
-                    if (own.avatarUrl.isBlank() && own.nickname.isBlank() && own.displayName == "Пользователь") Icon(Icons.Outlined.AccountCircle, null)
-                    else SocialAvatar(model, own.avatarUrl, own.displayName, 34)
+                Spacer(Modifier.weight(1f))
+                FilledIconButton(onClick = { overlay = "shareable" }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = aqua, contentColor = MaterialTheme.colorScheme.background)) {
+                    Icon(Icons.Outlined.Add, "Выбрать тренировку")
                 }
+                if (!headerInAppBar) SocialHeaderActions(model)
             } else {
-                IconButton(onClick = { overlay = "" }) { Icon(Icons.Outlined.Close, "Закрыть") }
-                Text(when (overlay) { "profile" -> "Мой профиль"; "publications" -> "Мои публикации"; else -> "Уведомления" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { back() }) { Icon(Icons.Outlined.Close, "Закрыть") }
+                Text(when (overlay) { "shareable" -> "Завершённые тренировки"; "profile" -> "Мой профиль"; "privacy" -> "Профиль и приватность"; "publications" -> "Мои публикации"; else -> "Уведомления" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 if (overlay == "notifications" && model.socialUnreadCount > 0) TextButton(onClick = model::markSocialNotificationsRead,
                     enabled = !model.socialBusy("notifications")) { Text("Прочитать все") }
             }
         }
         if (model.socialBusy("friend") || model.socialBusy("detail")) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (overlay.isEmpty() && tab == "friends") {
-            FlowRow(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                peopleTabs.forEach { (id, label) ->
-                    val count = model.socialPrivacy.optInt(if (id == "follow-requests") "requests_count" else "${id}_count", -1)
-                    FilterChip(selected = section == id, onClick = { section = id }, label = { Text(label) },
-                        trailingIcon = if (count < 0) null else ({ Text(count.toString()) }))
+            Row(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { section = "search" }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Outlined.Search, null); Text(" Найти людей")
                 }
                 InviteButton(own.id)
+            }
+            FlowRow(Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                peopleTabs.filterNot { it.first == "search" }.forEach { (id, label) ->
+                    val count = model.socialPrivacy.optInt(if (id == "follow-requests") "requests_count" else "${id}_count")
+                    Row(Modifier.clickable { section = id }.padding(vertical = 8.dp)) {
+                        Text(label, color = if (section == id) aqua else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                        if (count > 0) Text(" $count", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         }
         pages.SaveableStateProvider(key) {
@@ -93,6 +105,7 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                 when (key) {
                     "feed" -> {
                         val feed = model.socialList(key).rows
+                        item("athletes") { Athletes(model, feed, own) { overlay = "shareable" } }
                         if (feed.isEmpty() && !model.refreshing && !model.socialBusy("page-feed")) item {
                             FitCard(padding = 18.dp) {
                                 Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.primary)
@@ -100,12 +113,34 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                                 Text("Найдите друзей по имени или никнейму и подпишитесь. Здесь появятся тренировки, которыми они делятся с подписчиками.")
                                 Button(onClick = { friends("search") }) { Text("Найти людей") }
                                 Text("Чтобы друзья нашли вас, укажите имя или никнейм. Вы сами выбираете, кто увидит ваши тренировки.")
-                                OutlinedButton(onClick = { overlay = "profile" }) { Text("Профиль и приватность") }
+                                OutlinedButton(onClick = { overlay = "privacy" }) { Text("Профиль и приватность") }
                             }
                         }
                         items(feed, key = { it.getInt("id") }) { SocialFeedCard(model, it) }
                     }
-                    "profile" -> item { SocialProfile(model) { overlay = "publications" } }
+                    "shareable" -> {
+                        val days = model.socialList(key).rows
+                        if (days.isEmpty() && !model.socialBusy("page-$key")) item {
+                            Text("Завершите тренировку, чтобы поделиться результатом.")
+                            Button(onClick = { overlay = ""; model.navigate(Screen.Workout) }) { Text("К тренировке") }
+                        }
+                        items(days, key = { it.getInt("id") }) { day ->
+                            FitCard(Modifier.clickable(enabled = !model.publicationLoading) { model.openPublication(day.getString("date")) }, padding = 14.dp) {
+                                Text(day.text("day_name").ifBlank { "Тренировка" }, fontWeight = FontWeight.Bold)
+                                Text(listOf(socialDate(day.text("date")), day.text("program_name")).filter(String::isNotBlank).joinToString(" · "))
+                                Text(if (day.optBoolean("published")) "Изменить публикацию" else "Поделиться", color = aqua)
+                            }
+                        }
+                    }
+                    "profile" -> {
+                        sportsContent(model, model.socialProfile) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                TextButton(onClick = { overlay = "privacy" }) { Text("Приватность и фото") }
+                                TextButton(onClick = { overlay = "publications" }) { Text("Мои публикации") }
+                            }
+                        }
+                    }
+                    "privacy" -> item { SocialProfile(model) { overlay = "publications" } }
                     "publications" -> {
                         val rows = model.socialList("publications").rows
                         if (rows.isEmpty() && !model.refreshing && !model.socialBusy("page-publications")) item {
@@ -129,23 +164,96 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
             }
         }
     }
-    model.socialWorkout?.let { SocialWorkoutDetail(model, it) }
     model.socialFriend?.let { profile ->
+        LoadProfilePosts(model, profile)
         DetailSurface("Профиль", tag = "social-friend", dismiss = model::closeSocialFriend, compact = true) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                item { FitCard(padding = 16.dp) {
-                    SocialIdentity(model, parseSocialUser(profile))
-                    ProfileNumbers(profile)
-                    if (profile.optInt("id") != model.socialProfile.optInt("id")) {
-                        FollowButton(model, profile)
-                        if (profile.optBoolean("follows_me")) ConnectionButton(model, profile, ConnectionAction.Remove)
-                        ConnectionButton(model, profile, ConnectionAction.Block)
-                    }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                sportsContent(model, profile) {
+                    if (profile.optInt("id") != model.socialProfile.optInt("id")) FollowButton(model, profile)
                     model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                } }
+                }
+                if (profile.optInt("id") != model.socialProfile.optInt("id")) item {
+                    if (profile.optBoolean("follows_me")) ConnectionButton(model, profile, ConnectionAction.Remove)
+                    ConnectionButton(model, profile, ConnectionAction.Block)
+                }
             }
         }
     }
+    model.socialWorkout?.let { SocialWorkoutDetail(model, it) }
+}
+
+@Composable private fun LoadProfilePosts(model: AppModel, profile: JSONObject) {
+    // Keep requests outside the lazy header: scrolling back up must not reset pagination.
+    LaunchedEffect(profile, model.refreshing) {
+        val id = profile.optInt("id")
+        if (!model.refreshing && profile.optJSONObject("stats") != null && id > 0) model.loadSocialList("profile:$id")
+    }
+}
+
+private fun LazyListScope.sportsContent(model: AppModel, profile: JSONObject, actions: @Composable () -> Unit) {
+    val user = parseSocialUser(profile)
+    val data = sportsProfile(profile)
+    val key = "profile:${user.id}"
+    item {
+        Column(Modifier.fillMaxWidth().background(Brush.radialGradient(listOf(aqua.copy(alpha = .14f), Color.Transparent))).padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SocialAvatar(model, user.avatarUrl, user.displayName, 84)
+            Text(user.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (user.nickname.isNotBlank()) Text("@${user.nickname}", color = aqua)
+            if (user.followsMe && socialFollowAction(profile) == SocialFollowAction.UNFOLLOW) Text("Взаимная подписка")
+            actions()
+            val stats = socialStats(profile)
+            if (stats == null) Text("Статистика недоступна") else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    stats[0]?.let { SocialMetric("тренировок", "$it") }
+                    data?.streak?.let { SocialMetric("нед. подряд", "$it") }
+                    stats[3]?.let { SocialMetric("лайков", "$it") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    stats[1]?.let { SocialMetric("подписчиков", "$it") }
+                    stats[2]?.let { SocialMetric("подписок", "$it") }
+                }
+            }
+        }
+    }
+    if (data == null) return
+    if (data.days.isNotEmpty()) item {
+        FitCard(padding = 14.dp) {
+            Text("Активность", style = MaterialTheme.typography.titleLarge)
+            Text("Последние 12 недель", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val peak = data.days.maxOf { it.second }.coerceAtLeast(1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                data.days.chunked(7).forEach { week ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        week.forEach { (day, count) ->
+                            val color = if (count == 0) MaterialTheme.colorScheme.surfaceVariant else aqua.copy(alpha = .25f + .75f * count / peak)
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).background(color, RoundedCornerShape(4.dp))
+                                .semantics { contentDescription = "$day · подходов: $count" })
+                        }
+                    }
+                }
+            }
+            val weekday = java.time.format.DateTimeFormatter.ofPattern("EE", Locale.forLanguageTag("ru"))
+            val range = data.days.first().first.format(weekday) + " → " + data.days.last().first.format(weekday)
+            Text("$range по вертикали · ярче — больше подходов", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (data.records.isNotEmpty()) item {
+        FitCard {
+            Text("Личные рекорды", style = MaterialTheme.typography.titleMedium, color = gold)
+            data.records.forEach { (label, date) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.EmojiEvents, null, tint = gold)
+                    Column { Text(label); Text(socialDate(date), style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+        }
+    }
+    item { Text("Последние публикации", style = MaterialTheme.typography.titleLarge) }
+    val posts = model.socialList(key).rows
+    if (posts.isEmpty() && !model.socialBusy("page-$key")) item { Text("Нет доступных публикаций") }
+    items(posts, key = { "profile-post-${it.getInt("id")}" }) { SocialFeedCard(model, it) }
+    socialMore(model, key)
 }
 
 private fun LazyListScope.socialMore(model: AppModel, key: String) {
@@ -155,55 +263,8 @@ private fun LazyListScope.socialMore(model: AppModel, key: String) {
     }
 }
 
-@Composable internal fun SocialFeedCard(model: AppModel, item: JSONObject, detail: Boolean = false) {
-    val parsed = remember(item.toString()) { parseSocialFeed(JSONArray().put(item)).first() }
-    FitCard(Modifier.testTag("social-workout-${parsed.id}").clickable(enabled = !detail) { model.openSocialWorkout(parsed.id) }, padding = 16.dp) {
-        Row(Modifier.fillMaxWidth().clickable { model.openSocialFriend(parsed.user.id) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SocialAvatar(model, parsed.user.avatarUrl, parsed.user.displayName, 42)
-            Column(Modifier.weight(1f)) {
-                Text(parsed.user.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(socialDate(parsed.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-        }
-        Text(
-            listOf(parsed.programName, parsed.dayName).filter(String::isNotBlank).joinToString(" · ").ifBlank { "Тренировка" },
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (parsed.muscles.isNotEmpty()) Text(
-            parsed.muscles.joinToString(" • "),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            parsed.exerciseCount?.let { SocialMetric("Упражнения", it.toString()) }
-            SocialMetric("Подходы", parsed.setCount.toString())
-            SocialMetric("Тоннаж", java.text.NumberFormat.getNumberInstance(Locale.forLanguageTag("ru")).format(parsed.tonnage) + " кг")
-        }
-        val likeScale by animateFloatAsState(if (parsed.liked) 1.12f else 1f, label = "like")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { model.toggleSocialLike(item) }, enabled = parsed.user.id != model.socialProfile.optInt("id") && !model.socialBusy("like-${parsed.id}")) {
-                Icon(if (parsed.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                    if (parsed.liked) "Убрать лайк" else "Нравится", tint = if (parsed.liked) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                Spacer(Modifier.width(6.dp)); Text(parsed.likeCount.toString(), Modifier.scale(likeScale))
-            }
-            TextButton(onClick = { model.openSocialWorkout(parsed.id) }, enabled = !detail) {
-                Icon(Icons.Outlined.ChatBubbleOutline, "Комментарии"); Spacer(Modifier.width(6.dp)); Text(parsed.commentCount.toString())
-            }
-            Spacer(Modifier.weight(1f))
-            parsed.completion?.let { Text("$it %", Modifier.align(Alignment.CenterVertically), fontWeight = FontWeight.SemiBold) }
-        }
-        parsed.completion?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
-    }
-}
-
-@Composable private fun SocialMetric(label: String, value: String) {
-    Column { Text(value, fontWeight = FontWeight.SemiBold); Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+@Composable internal fun SocialMetric(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(value, fontWeight = FontWeight.SemiBold); Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 private fun LazyListScope.socialPeopleContent(model: AppModel, key: String) {
@@ -408,6 +469,9 @@ private fun LazyListScope.socialNotificationsContent(model: AppModel, requests: 
                         TextButton(onClick = { editing = 0 }) { Text("Отмена") }
                     } else {
                         Text(value.text)
+                        if (workout.optBoolean("comments_enabled", true)) TextButton(onClick = {
+                            model.socialDrafts[id] = value.replyPrefix() + comment
+                        }) { Text("Ответить") }
                         if (value.user.id == model.socialProfile.optInt("id") && model.socialWorkout?.optBoolean("comments_enabled", true) != false)
                             TextButton(onClick = { editing = value.id; draft = value.text }) { Text("Изменить") }
                     }
@@ -426,7 +490,7 @@ private fun LazyListScope.socialNotificationsContent(model: AppModel, requests: 
     }
 }
 
-@Composable private fun SocialAvatar(model: AppModel, path: String, name: String, size: Int) {
+@Composable internal fun SocialAvatar(model: AppModel, path: String, name: String, size: Int) {
     val revision = if (path == model.socialProfile.text("avatar_url")) model.avatarRevision else 0L
     val url = remember(path, revision) { path.takeIf(String::isNotBlank)?.let(model::socialAvatarUrl)?.let {
         if (revision == 0L) it else it + (if ('?' in it) "&" else "?") + "v=$revision"
@@ -485,5 +549,18 @@ internal val audiences = listOf("friends" to "Друзья", "followers" to "П�
                 socialMore(model, "blocked")
             }
         }
+    }
+}
+@Composable internal fun SocialHeaderActions(model: AppModel) {
+    var overlay by model.socialOverlay
+    val own = parseSocialUser(model.socialProfile)
+    IconButton(onClick = { overlay = "notifications" }) {
+        BadgedBox(badge = {
+            if (model.socialUnreadCount > 0) Badge { Text(if (model.socialUnreadCount > 99) "99+" else model.socialUnreadCount.toString()) }
+        }) { Icon(Icons.Outlined.NotificationsNone, "Уведомления") }
+    }
+    IconButton(onClick = { overlay = "profile" }, modifier = Modifier.semantics { contentDescription = "Мой профиль" }) {
+        if (own.avatarUrl.isBlank() && own.nickname.isBlank() && own.displayName == "Пользователь") Icon(Icons.Outlined.AccountCircle, null)
+        else SocialAvatar(model, own.avatarUrl, own.displayName, 34)
     }
 }

@@ -11,6 +11,9 @@ from .views import (
     AvatarView,
     CommentDeleteView,
     FeedView,
+    WorkoutFireView,
+    WorkoutPhotoView,
+    ShareableView,
     FollowListView,
     FollowingListView,
     FollowRequestActionView,
@@ -30,6 +33,10 @@ from .views import (
 app_name = "social"
 
 urlpatterns = [
+    path("workouts/<int:day_id>/fire/", WorkoutFireView.as_view(), name="workout-fire"),
+    path("workouts/<int:day_id>/photo/", WorkoutPhotoView.as_view(), name="workout-photo"),
+    path("profile/<int:user_id>/workouts/", FeedView.as_view(), name="profile-workouts"),
+    path("shareable/", ShareableView.as_view(), name="shareable"),
     path("users/<int:user_id>/block/", BlockView.as_view(), name="block"),
     path("blocked/", BlockedView.as_view(), name="blocked"),
     path("publications/", PublicationsView.as_view(), name="publications"),

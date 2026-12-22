@@ -5,9 +5,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q
-from django.http import FileResponse, Http404
+from django.db.models import Count, F, Prefetch, Q, Sum, prefetch_related_objects
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
@@ -16,9 +17,13 @@ from rest_framework.views import APIView
 
 from accounts.models import User, UserProfile
 from programs.models import DayTemplate, ProgramFolder
-from workouts.models import WorkoutDay
+from workouts.models import WorkoutDay, WorkoutSetLog
 from workouts.services import active_set_progress
-from .models import Block, Follow, Publication, SocialNotification, WorkoutComment, WorkoutLike
+from .models import (
+    Block, Follow, Publication, PublicationPhoto, SocialNotification, WorkoutComment,
+    WorkoutFire, WorkoutLike,
+)
+from .records import best_sets, record_data
 from .services import blocked_ids, visible_days, friend_ids, notify_publication
 from .pagination import (
     ChronologicalCursorPagination,
@@ -88,25 +93,34 @@ def tonnage(workout: WorkoutDay) -> float:
     return float(total)
 
 
-def workout_names(workout: WorkoutDay):
-    folder = ProgramFolder.objects.filter(id__in=workout.source_folder_ids).first()
-    template = DayTemplate.objects.filter(id__in=workout.source_template_ids).first()
-    if not template:
-        first_log = workout.set_logs.select_related(
-            "template_exercise__template__folder"
-        ).first()
-        if first_log and first_log.template_exercise:
-            template = first_log.template_exercise.template
-            folder = template.folder
-    return (folder.name if folder else None, template.name if template else None)
+def workout_names(days):
+    folders = list(ProgramFolder.objects.filter(
+        pk__in={pk for d in days for pk in d.source_folder_ids}
+    ).values_list("pk", "user_id", "name"))
+    templates = list(DayTemplate.objects.filter(
+        pk__in={pk for d in days for pk in d.source_template_ids}
+    ).values_list("pk", "folder__user_id", "name"))
+    result = {}
+    for day in days:
+        folder = next((name for pk, uid, name in folders
+                       if uid == day.user_id and pk in day.source_folder_ids), None)
+        template = next((name for pk, uid, name in templates
+                         if uid == day.user_id and pk in day.source_template_ids), None)
+        result[day.pk] = (folder, template)
+    missing = {day.pk: day.user_id for day in days if not result[day.pk][1]}
+    fallback = WorkoutSetLog.objects.filter(workout_day_id__in=missing).values_list(
+        "workout_day_id", "template_exercise__template__folder__user_id",
+        "template_exercise__template__folder__name", "template_exercise__template__name",
+    )
+    for pk, uid, folder, template in fallback:
+        if missing.pop(pk, None) == uid and uid is not None:
+            result[pk] = (folder, template)
+    return result
 
 
 def workout_muscles(workout: WorkoutDay):
     names = set()
-    logs = workout.set_logs.select_related(
-        "template_exercise__exercise"
-    ).prefetch_related("template_exercise__exercise__muscles")
-    for log in logs:
+    for log in workout.set_logs.all():
         if log.template_exercise and log.template_exercise.exercise:
             for muscle in log.template_exercise.exercise.muscles.all():
                 names.add(muscle.name_ru or muscle.name_en)
@@ -122,6 +136,40 @@ def exercise_name(item):
     return str(movement.exercise) if movement.exercise else None
 
 
+def card_context(request, days):
+    comments = WorkoutComment.objects.exclude(user_id__in=blocked_ids(request.user)).select_related(
+        "user__profile"
+    ).order_by("-created_at", "-id")
+    logs = WorkoutSetLog.objects.select_related(
+        "template_exercise__exercise", "template_exercise__custom_exercise"
+    ).defer("template_exercise__exercise__embedding").prefetch_related("template_exercise__exercise__muscles")
+    prefetch_related_objects(
+        days, Prefetch("social_comments", queryset=comments[:1], to_attr="latest"),
+        Prefetch("set_logs", queryset=logs),
+    )
+    ids = {day.user_id for day in days}
+    ids.update(comment.user_id for day in days for comment in day.latest)
+    context = social_context(request, ids)
+    records = {}
+    visible = visible_days(request.user).filter(user_id__in={d.user_id for d in days})
+    for row in best_sets(visible, request.user, [d.pk for d in days]):
+        records.setdefault(row["workout_day_id"], record_data(row))
+    context["records"] = records
+    context["names"] = workout_names(days)
+    day_ids = [d.pk for d in days]
+    context["photos"] = set(PublicationPhoto.objects.filter(
+        publication__workout_day_id__in=day_ids
+    ).values_list("publication__workout_day_id", flat=True))
+    for key, model in (("likes", WorkoutLike), ("fires", WorkoutFire), ("comments", WorkoutComment)):
+        totals = model.objects.filter(workout_day_id__in=day_ids).exclude(
+            user_id__in=blocked_ids(request.user)
+        ).values("workout_day_id").annotate(
+            total=Count("pk"), mine=Count("pk", filter=Q(user=request.user)),
+        ).order_by()
+        context[key] = {row["workout_day_id"]: (row["total"], bool(row["mine"])) for row in totals}
+    return context
+
+
 def workout_card(workout: WorkoutDay, context, include_sets=False):
     request = context["request"]
     own = request.user.pk == workout.user_id
@@ -129,7 +177,9 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
     if post is None:
         prefs = getattr(workout.user, "profile", None)
         post = Publication(show_weights=bool(prefs and prefs.show_weights), show_tonnage=bool(prefs and prefs.show_tonnage))
-    expected, recorded = active_set_progress(workout)
+    expected, recorded = active_set_progress(
+        workout, recorded={(log.template_exercise_id, log.set_index) for log in workout.set_logs.all()}
+    )
     percent = (
         round(100 * len(recorded) / len(expected))
         if expected
@@ -140,7 +190,9 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
         for log in workout.set_logs.all()
         if log.template_exercise_id
     }
-    program_name, day_name = workout_names(workout)
+    program_name, day_name = context["names"][workout.pk]
+    likes, liked = context["likes"].get(workout.pk, (0, False))
+    fires, fired = context["fires"].get(workout.pk, (0, False))
     data = {
         "id": workout.id,
         "owner": SocialUserSerializer(workout.user, context=context).data,
@@ -152,12 +204,18 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
         "set_count": workout.set_logs.count(),
         **PublicationSerializer(post).data,
         "published": post.published,
+        "photo_url": request.build_absolute_uri(reverse("social:workout-photo", args=[workout.pk]))
+        if workout.pk in context["photos"] else None,
+        "record": context["records"].get(workout.pk) if own or post.show_weights else None,
         "duration_minutes": None,
         "tonnage": tonnage(workout) if own or post.show_tonnage else None,
         "muscles": workout_muscles(workout),
-        "like_count": workout.social_likes.exclude(user_id__in=blocked_ids(request.user)).count(),
-        "comment_count": workout.social_comments.exclude(user_id__in=blocked_ids(request.user)).count(),
-        "liked_by_me": workout.social_likes.filter(user=request.user).exists(),
+        "fire_count": fires,
+        "fired_by_me": fired,
+        "like_count": likes,
+        "latest_comment": CommentSerializer(workout.latest[0], context=context).data if workout.latest else None,
+        "comment_count": context["comments"].get(workout.pk, (0, False))[0],
+        "liked_by_me": liked,
     }
     if include_sets:
         data["sets"] = [
@@ -173,9 +231,7 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
                 "actual_time": item.actual_time,
                 "exercise_name": exercise_name(item),
             }
-            for item in workout.set_logs.select_related(
-                "template_exercise__exercise", "template_exercise__custom_exercise"
-            )
+            for item in workout.set_logs.all()
         ]
     return data
 
@@ -236,13 +292,26 @@ class ProfileDetailView(APIView):
 
     def stats(self, user, completed, own, viewer):
         today = timezone.localdate()
-        days = list(completed.prefetch_related("set_logs"))
+        days = list(completed.values("date", "publication__show_tonnage").annotate(
+            set_count=Count("set_logs"),
+            volume=Sum(F("set_logs__actual_weight") * F("set_logs__actual_reps")),
+        ).order_by("date"))
+
         def volume(period):
-            recent = [day for day in days if day.date >= today - timedelta(days=period-1)]
-            if not own and (not recent or any(not day.publication.show_tonnage for day in recent)):
+            recent = [day for day in days if day["date"] >= today - timedelta(days=period-1)]
+            if not own and (not recent or any(not day["publication__show_tonnage"] for day in recent)):
                 return None
-            return sum(tonnage(day) for day in recent)
-        dates = {day.date for day in days}
+            return sum(float(day["volume"] or 0) for day in recent)
+
+        dates = {day["date"] for day in days}
+        weeks = {d - timedelta(days=d.weekday()) for d in dates if d <= today}
+        week = today - timedelta(days=today.weekday())
+        if week not in weeks:
+            week -= timedelta(weeks=1)
+        weekly_streak = 0
+        while week in weeks:
+            weekly_streak += 1
+            week -= timedelta(weeks=1)
         streak = 0
         latest = max(dates) if dates else None
         cursor = latest if latest in {today, today - timedelta(days=1)} else None
@@ -250,6 +319,15 @@ class ProfileDetailView(APIView):
             streak += 1
             cursor -= timedelta(days=1)
         return {
+            "activity": [
+                {"date": day["date"], "set_count": day["set_count"]}
+                for day in days if today - timedelta(days=83) <= day["date"] <= today
+            ],
+            "records": [
+                {**record_data(row), "date": row["workout_day__date"]}
+                for row in best_sets(completed, viewer)[:3]
+            ],
+            "weekly_streak": weekly_streak,
             "workouts_count": len(days),
             "streak": streak,
             "current_streak": streak,
@@ -371,29 +449,80 @@ class FollowRequestRejectView(FollowRequestActionView):
     action = "reject"
 
 
+class ShareableView(APIView):
+    def get(self, request):
+        days = WorkoutDay.objects.filter(
+            user=request.user, status__in=WorkoutDay.FINISHED_STATUSES
+        ).select_related("publication")
+        paginator = FeedCursorPagination()
+        page = paginator.paginate_queryset(days, request, view=self)
+        rows = []
+        names = workout_names(page)
+        for day in page:
+            program, name = names[day.pk]
+            rows.append({
+                "id": day.pk, "date": day.date, "day_name": name, "program_name": program,
+                "published": bool(hasattr(day, "publication") and day.publication.published),
+            })
+        return paginator.get_paginated_response(rows)
+
+
 class FeedView(APIView):
     mine = False
     pagination_class = FeedCursorPagination
 
-    def get(self, request):
+    def get(self, request, user_id=None):
         queryset = visible_days(request.user)
-        if self.mine:
+        if user_id is not None:
+            owner = social_user_or_404(request.user, user_id)
+            queryset = queryset.filter(user=owner, publication__published=True)
+        elif self.mine:
             queryset = queryset.filter(user=request.user, publication__published=True)
         else:
             queryset = queryset.exclude(user=request.user)
-        queryset = queryset.prefetch_related("set_logs", "social_likes", "social_comments").order_by("-date", "-id")
+        queryset = queryset.order_by("-date", "-id")
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        context = social_context(request, (day.user_id for day in page))
+        context = card_context(request, page)
         return paginator.get_paginated_response(
             [workout_card(item, context) for item in page]
         )
 
 
+class WorkoutPhotoView(APIView):
+    def get(self, request, day_id):
+        photo = get_object_or_404(
+            PublicationPhoto, publication__workout_day__in=visible_days(request.user).filter(pk=day_id)
+        )
+        response = HttpResponse(bytes(photo.jpeg), content_type="image/jpeg")
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
 class WorkoutDetailView(APIView):
     def get(self, request, day_id):
         day = visible_workout_or_404(request.user, day_id)
-        return Response(workout_card(day, social_context(request, [day.user_id]), True))
+        return Response(workout_card(day, card_context(request, [day]), True))
+
+
+class WorkoutFireView(APIView):
+    def post(self, request, day_id):
+        return self.react(request, day_id, True)
+
+    def delete(self, request, day_id):
+        return self.react(request, day_id, False)
+
+    def react(self, request, day_id, fired):
+        day = visible_workout_or_404(request.user, day_id)
+        if day.user_id == request.user.pk:
+            return Response({"detail": "Нельзя оценить свою тренировку."}, status=400)
+        created = False
+        if fired:
+            _, created = WorkoutFire.objects.get_or_create(user=request.user, workout_day=day)
+        else:
+            day.social_fires.filter(user=request.user).delete()
+        count = day.social_fires.exclude(user_id__in=blocked_ids(request.user)).count()
+        return Response({"fired": fired, "fire_count": count}, status=201 if created else 200)
 
 
 class WorkoutLikeView(APIView):
@@ -618,7 +747,7 @@ class PublicationView(APIView):
 
     def get(self, request, day_date):
         day = self.day(request, day_date)
-        return Response(workout_card(day, social_context(request, [day.user_id]), True))
+        return Response(workout_card(day, card_context(request, [day]), True))
 
     @transaction.atomic
     def put(self, request, day_date):
@@ -626,9 +755,15 @@ class PublicationView(APIView):
         get_object_or_404(UserProfile.objects.select_for_update(), user=request.user)
         serializer = PublicationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        values = serializer.validated_data
+        values = serializer.validated_data.copy()
+        photo = values.pop("photo_base64", None)
         was_shared = Publication.objects.filter(workout_day=day, published=True).exists()
         post, _ = Publication.objects.update_or_create(workout_day=day, defaults={**values, "legacy": False, "published": values["audience"] != "nobody"})
+        if "photo_base64" in serializer.validated_data:
+            if photo is None:
+                PublicationPhoto.objects.filter(publication=post).delete()
+            else:
+                PublicationPhoto.objects.update_or_create(publication=post, defaults={"jpeg": photo})
         if post.published and not was_shared:
             notify_publication(day)
         return self.get(request, day_date)

@@ -1,11 +1,14 @@
 'use client';
-import { inviteId } from "@/components/social/inviteId";
-import { useRef, useState } from 'react';
+import { inviteId } from '@/components/social/inviteId';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/state/AuthContext';
 import { FeedCard, WorkoutDialog, useFeed } from './Feed';
 import { Header } from './Header';
 import { ProfileDialog } from './ProfileDialog';
 import { Friends } from './Friends';
+import { DayPicker } from './Publication';
+import { SocialAvatar } from './SocialAvatar';
+import { WorkoutReturn } from './WorkoutReturn';
 import { Tabs, card } from './common';
 import { Button } from '@/components/ui/Button';
 export function SocialPage() {
@@ -14,25 +17,104 @@ export function SocialPage() {
 }
 function Community() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'feed' | 'friends'>('friends');
+  const [tab, setTab] = useState<'feed' | 'friends'>('feed');
+  const [picker, setPicker] = useState(false);
   const feed = useFeed();
- const start=useRef<number|null>(null);
-  const [workout, setWorkout] = useState<number | null>(null);
-  const [profile, setProfile] = useState<number | null>(()=>typeof window==='undefined'?null:inviteId(new URLSearchParams(location.search)));
+  const seen = new Set<number>([user!.id]);
+  const athletes = feed.items.filter(({ owner }) => {
+    if (seen.has(owner.id)) return false;
+    seen.add(owner.id);
+    return true;
+  });
+  const feedY = useRef(0);
+  function selectTab(next: typeof tab) {
+    if (tab === 'feed' && next === 'friends') feedY.current = window.scrollY;
+    setTab(next);
+  }
+  useEffect(() => {
+    const y = tab === 'feed' ? feedY.current : 0;
+    if (window.scrollY !== y) window.scrollTo(0, y);
+  }, [tab]);
+  const start = useRef<number | null>(null);
+  type Layer = { kind: 'profile' | 'workout'; id: number; discussion?: boolean };
+  const [layers, setLayers] = useState<Layer[]>(() => {
+    const id =
+      typeof window === 'undefined'
+        ? null
+        : inviteId(new URLSearchParams(location.search));
+    return id ? [{ kind: 'profile', id }] : [];
+  });
+  const setProfile = (id: number) =>
+    setLayers((prev) => [...prev, { kind: 'profile', id }]);
+  const setWorkout = (id: number, discussion = false) =>
+    setLayers((prev) => [...prev, { kind: 'workout', id, discussion }]);
+  const close = () => setLayers((prev) => prev.slice(0, -1));
   return (
-    <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 pb-8 [overflow-wrap:anywhere]">
+    <main className="community mx-auto w-full min-w-0 max-w-xl space-y-2 pb-32 [overflow-wrap:anywhere]">
       <Header open={setProfile} workout={setWorkout} />
-      <Tabs
-        name="Разделы сообщества"
-        active={tab}
-        select={setTab}
-        options={{ feed: 'Лента', friends: 'Друзья' }}
-      />
+      <div className="flex items-center justify-between">
+        <Tabs
+          name="Разделы сообщества"
+          active={tab}
+          select={selectTab}
+          options={{ feed: 'Лента', friends: 'Друзья' }}
+        />
+        <button
+          title="Создать публикацию"
+          aria-label="Создать публикацию"
+          className="new-post"
+          onClick={() => setPicker(true)}
+        >
+          +
+        </button>
+      </div>
+      {picker && <DayPicker close={() => setPicker(false)} />}
       {tab === 'friends' ? (
         <Friends open={setProfile} />
       ) : (
-        <section aria-label="Лента тренировок" className="grid gap-4 pb-8" onTouchStart={e=>{start.current=window.scrollY<=0 && e.touches.length===1 ? e.touches[0].clientY:null}} onTouchEnd={e=>{if(start.current!==null && e.changedTouches[0]?.clientY-start.current>70 && !feed.isValidating)void feed.mutate();start.current=null;}}>
- {feed.data && feed.isValidating && <p role="status">Обновляем ленту…</p>}
+        <section
+          aria-label="Лента тренировок"
+          className="grid gap-4 pb-8"
+          onTouchStart={(e) => {
+            start.current =
+              window.scrollY <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null;
+          }}
+          onTouchEnd={(e) => {
+            if (
+              start.current !== null &&
+              e.changedTouches[0]?.clientY - start.current > 70 &&
+              !feed.isValidating
+            )
+              void feed.mutate();
+            start.current = null;
+          }}
+        >
+          <div className="athletes" aria-label="Активные спортсмены">
+            <button onClick={() => setPicker(true)} aria-label="Поделиться тренировкой">
+              <SocialAvatar
+                size="lg"
+                displayName={user!.display_name || user!.first_name || 'Я'}
+                avatarUrl={user!.avatar_url}
+              />
+              <b aria-hidden>+</b>
+              <span>Создать</span>
+            </button>
+            {athletes.map(({ id, owner }) => (
+              <button
+                key={owner.id}
+                aria-label={`Последняя тренировка: ${owner.display_name}`}
+                onClick={() => setWorkout(id)}
+              >
+                <SocialAvatar
+                  size="lg"
+                  displayName={owner.display_name}
+                  avatarUrl={owner.avatar_url}
+                />
+                <span>{owner.display_name.split(' ')[0]}</span>
+              </button>
+            ))}
+          </div>
+          {feed.data && feed.isValidating && <p role="status">Обновляем ленту…</p>}
           {feed.data && !feed.items.length && (
             <div className={card + ' space-y-3 text-center'}>
               <h2 className="text-lg font-semibold">В ленте пока нет тренировок</h2>
@@ -41,7 +123,7 @@ function Community() {
                 выбрать, кому показывать свои.
               </p>
               <div className="flex flex-wrap justify-center gap-2">
-                <Button onClick={() => setTab('friends')}>Найти людей</Button>
+                <Button onClick={() => selectTab('friends')}>Найти людей</Button>
                 <Button variant="secondary" onClick={() => setProfile(user!.id)}>
                   Профиль и приватность
                 </Button>
@@ -60,15 +142,27 @@ function Community() {
           {feed.controls}
         </section>
       )}
-      {workout != null && (
-        <WorkoutDialog
-          id={workout}
-          open={setProfile}
-          close={() => setWorkout(null)}
-          update={feed.update}
-        />
+      {layers.map(({ kind, id, discussion }, index) =>
+        kind === 'workout' ? (
+          <WorkoutDialog
+            discussion={discussion}
+            key={index}
+            id={id}
+            open={setProfile}
+            close={close}
+            update={feed.update}
+          />
+        ) : (
+          <ProfileDialog
+            key={index}
+            id={id}
+            open={setProfile}
+            workout={setWorkout}
+            close={close}
+          />
+        ),
       )}
-      {profile != null && <ProfileDialog id={profile} close={() => setProfile(null)} />}{' '}
+      <WorkoutReturn />
     </main>
   );
 }

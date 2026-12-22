@@ -70,6 +70,14 @@ class WorkoutLike(models.Model):
         return super().save(*args, **kwargs)
 
 
+class WorkoutFire(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    workout_day = models.ForeignKey(WorkoutDay, on_delete=models.CASCADE, related_name="social_fires")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "workout_day"], name="unique_workout_fire")]
+
+
 class WorkoutComment(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -137,6 +145,13 @@ class Publication(models.Model):
     show_weights = models.BooleanField(default=False)
     show_tonnage = models.BooleanField(default=False)
     comments_enabled = models.BooleanField(default=True)
+
+
+class PublicationPhoto(models.Model):
+    # Separate from card queries and public storage; removed with the publication.
+    publication = models.OneToOneField(Publication, on_delete=models.CASCADE, primary_key=True)
+    jpeg = models.BinaryField()
+
 
 class Block(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks")

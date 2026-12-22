@@ -30,6 +30,16 @@ internal fun canOpenPublication(plan: JSONObject, date: String, dateShown: Strin
 internal fun publicationPath(date: String) = "/api/social/publications/$date/"
 
 internal fun publicationEditorFields(audience: String, caption: String,
-    weights: Boolean, tonnage: Boolean, comments: Boolean): JSONObject = obj(
+    weights: Boolean, tonnage: Boolean, comments: Boolean,
+    jpeg: ByteArray? = null, removePhoto: Boolean = false): JSONObject = obj(
     "audience" to audience, "caption" to caption.take(1000), "show_weights" to weights,
-    "show_tonnage" to tonnage, "comments_enabled" to comments)
+    "show_tonnage" to tonnage, "comments_enabled" to comments).apply {
+        require(!removePhoto || jpeg == null)
+        if (removePhoto) put("photo_base64", JSONObject.NULL)
+        if (jpeg != null) {
+            require(jpeg.size in 1..MAX_POST_PHOTO)
+            put("photo_base64", java.util.Base64.getEncoder().encodeToString(jpeg))
+        }
+    }
+
+internal const val MAX_POST_PHOTO = 3 * 1024 * 1024

@@ -26,6 +26,7 @@ import {
   buildExerciseReference,
 } from "@/components/exercises/exerciseInfo";
 import { useOfflineWorkoutQueue } from "@/hooks/useOfflineWorkoutQueue";
+import { rememberWorkout } from "@/components/social/WorkoutReturn";
 import { useRestTimer } from "@/hooks/useRestTimer";
 import { ApiError, apiFetch, resolveApiUrl, resolveApiUrlWithParams } from "@/lib/api";
 import { getSharedWorkoutAudio } from "@/lib/workoutAudio";
@@ -3605,6 +3606,20 @@ export const Checklist = ({
   const sessionCompleted = sessionExercises.reduce((sum, exercise) => sum + exercise.sets.filter((set) => getLogForSet(exercise.template_exercise_id, set.set_index)).length, 0);
   const sessionIsComplete = sessionTotal > 0 && sessionCompleted === sessionTotal;
   const partial = sessionCompleted > 0 && sessionCompleted < sessionTotal;
+  const restingExercise = restOverlay && sessionExercises.find(ex => ex.template_exercise_id === restOverlay.templateExerciseId);
+  const returnLabel = restOverlay && restingExercise
+    ? `${restOverlay.exerciseName} · ${restOverlay.setIndex}/${restingExercise.sets.length}`
+    : executionOverlay
+      ? `${executionOverlay.exerciseName} · ${executionOverlay.set.set_index}/${executionOverlay.exercise.sets.length}`
+      : partial ? `Подходы · ${sessionCompleted}/${sessionTotal}` : null;
+  const returnMode = restOverlay ? "Отдых" : executionOverlay ? "Выполнение" : "Тренировка";
+  const returnDeadline = restOverlay ? restEndsAt : executionOverlay ? execEndsAt : null;
+  useEffect(() => {
+    if (!auth.user || !timersRestored || plan?.date !== headerDate) return;
+    rememberWorkout(auth.user.id, returnLabel && !finishedEarly && !sessionIsComplete
+      ? { date: headerDate, label: returnLabel, mode: returnMode, until: returnDeadline }
+      : null);
+  }, [auth.user, timersRestored, plan?.date, headerDate, returnLabel, returnMode, returnDeadline, finishedEarly, sessionIsComplete]);
   const blocked = Boolean(restOverlay || executionOverlay || editState || isRestActive || isExecActive ||
     (!finishedEarly && pendingCount) || isOfflineSyncing || changingStatus || workoutWidgetLoading || plan?.date !== headerDate);
   const changeStatus = async () => {

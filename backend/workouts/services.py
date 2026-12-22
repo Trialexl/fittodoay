@@ -277,7 +277,7 @@ def generate_daily_plan(user, target_date: date | None = None) -> WorkoutDay:
     return day
 
 
-def active_set_progress(day: WorkoutDay):
+def active_set_progress(day: WorkoutDay, *, recorded=None):
     expected = {
         (entry["template_exercise_id"], item["set_index"])
         for folder in (day.plan_snapshot or {}).get("folders", [])
@@ -286,7 +286,8 @@ def active_set_progress(day: WorkoutDay):
         if entry.get("is_active") is not False
         for item in entry.get("sets", [])
     }
-    recorded = set(day.set_logs.values_list("template_exercise_id", "set_index"))
+    if recorded is None:
+        recorded = set(day.set_logs.values_list("template_exercise_id", "set_index"))
     return expected, expected & recorded
 
 

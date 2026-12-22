@@ -293,3 +293,37 @@ it('hides a published workout without sharing on resume',async()=>{
 it('does not publish a completed set list while workout is still pending',async()=>{
  publicationApi();const normal=mocks.api.getMockImplementation()!;mocks.api.mockImplementation(async(p,o)=>{if(p===publicationPath)throw new Error('must not request publication for pending workout');return normal(p,o)});await showWorkout({...partial,set_logs:plan.logs,status:'pending'});expect(screen.queryByText('Поделиться')).toBeNull();expect(screen.queryByText(/Проверить публикацию/)).toBeNull();
 });
+it('mirrors rest in community without changing the saved timer', async () => {
+  const key = 'fittodoay:workout:rest-overlay:v1';
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      planId: plan.id,
+      planDate: plan.date,
+      endsAt: Date.now() + 60000,
+      overlay: {
+        templateExerciseId: 2,
+        setIndex: 2,
+        exerciseName: goals[1].name,
+        rest: 60,
+      },
+    }),
+  );
+  await showWorkout(partial);
+  cleanup();
+  const saved = localStorage.getItem(key);
+  const { SocialPage } = await import('../social/SocialPage');
+  mocks.api.mockResolvedValue({ results: [] });
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <SocialPage />
+      </SWRConfig>,
+    );
+  });
+  const link = screen.getByRole('link', { name: /Вернуться к тренировке/ });
+  expect(link.getAttribute('href')).toBe(`/workout?date=${plan.date}`);
+  expect(link.textContent).toContain('Тяга гантели · 2/3');
+  expect(link.textContent).toMatch(/Отдых.*(01:00|00:59)/);
+  expect(localStorage.getItem(key)).toBe(saved);
+});

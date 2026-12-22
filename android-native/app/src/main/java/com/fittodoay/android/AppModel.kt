@@ -169,6 +169,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var messages by mutableStateOf<List<JSONObject>>(emptyList())
     var chatThreads by mutableStateOf<List<JSONObject>>(emptyList())
     var chatReferences by mutableStateOf<List<JSONObject>>(emptyList())
+    val socialOverlay = mutableStateOf("")
     private val socialPages = mutableStateMapOf<String, SocialPage>()
     fun socialList(key: String) = socialPages[key] ?: SocialPage()
     var socialQuery by mutableStateOf(""); private set
@@ -330,6 +331,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         reviewDraft = ""; reviewDate = null; reviewStart = null; chatMode = "program_edit"
         messages = emptyList(); chatThreads = emptyList(); chatReferences = emptyList(); threadId = null; chatProgram = null; preview = null
         searchJob?.cancel(); socialSearching = false; socialQuery = ""; searchRevision++; socialRevision++
+        socialOverlay.value = ""
         socialPages.clear(); socialDrafts.clear(); socialFriend = null; socialUnreadCount = 0
         socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; avatarRevision = 0
         publicationPreview = null; publicationDate = ""
@@ -456,10 +458,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         requireSocialOnline()
         val revision = socialRevision
         val before = socialPages[key]
-        val path = if (more) before?.next ?: return@run else when (key) {
-            "friends", "blocked", "followers", "following", "follow-requests", "feed", "notifications", "publications" -> "/api/social/$key/"
-            else -> return@run
-        }
+        val path = if (more) before?.next ?: return@run else socialListPath(key) ?: return@run
         val result = socialGet(path)
         if (revision != socialRevision || socialPages[key] !== before) return@run
         socialPages[key] = socialPage(path, result, if (more) before?.rows.orEmpty() else emptyList())
@@ -476,7 +475,14 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
 
     fun openSocialFriend(id: Int) = run("social-friend") {
         requireSocialOnline()
-        if (id > 0) socialFriend = socialGet("/api/social/profile/$id/")
+        val revision = socialRevision
+        if (id > 0) {
+            val profile = socialGet("/api/social/profile/$id/")
+            if (revision != socialRevision) return@run
+            closeSocialWorkout()
+            socialPages.remove("profile:$id")
+            socialFriend = profile
+        }
     }
     fun closeSocialFriend() { socialFriend = null }
 
@@ -505,6 +511,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         val result = api.call("/api/social/users/$id/follow/", if (follow) "POST" else "DELETE") as JSONObject
         val status = if (follow) result.getString("status") else null
         socialRevision++
+        socialPages.remove("profile:$id")
         val related = socialRelation(user, status)
         for (key in listOf("search", "followers", "following")) updateSocialRows(key) { rows ->
             rows.mapNotNull { row -> when {
@@ -571,8 +578,18 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
 
     private fun changeWorkout(id: Int, transform: (JSONObject) -> JSONObject) {
         socialRevision++
-        updateSocialRows("feed") { rows -> rows.map { if (it.optInt("id") == id) transform(it) else it } }
+        for (key in socialPages.keys.filter { it == "feed" || it.startsWith("profile:") || it == "publications" }) {
+            updateSocialRows(key) { rows -> rows.map { if (it.optInt("id") == id) transform(it) else it } }
+        }
         socialWorkout?.takeIf { it.optInt("id") == id }?.let { socialWorkout = transform(it) }
+    }
+    fun toggleSocialFire(item: JSONObject) = run("social-fire-${item.optInt("id")}") {
+        requireSocialOnline()
+        val id = item.getInt("id")
+        require(item.getJSONObject("owner").getInt("id") != socialProfile.optInt("id"))
+        val method = if (item.optBoolean("fired_by_me")) "DELETE" else "POST"
+        val result = api.call("/api/social/workouts/$id/fire/", method) as JSONObject
+        changeWorkout(id) { applySocialFire(it, result) }
     }
     fun toggleSocialLike(item: JSONObject) = run("social-like-${item.optInt("id")}") {
         requireSocialOnline()
@@ -591,7 +608,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         val created = api.call("/api/social/workouts/$workoutId/comments/", "POST", obj("text" to text.trim())) as JSONObject
         if (socialDrafts[workoutId] == text) socialDrafts.remove(workoutId)
         if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { it + created }
-        changeCommentCount(workoutId, 1)
+        changeWorkout(workoutId) {
+            JSONObject(it.toString()).put("comment_count", it.optInt("comment_count") + 1).put("latest_comment", created)
+        }
     }
     fun deleteSocialComment(commentId: Int, workoutId: Int) = run("social-comment-$commentId") {
         requireSocialOnline()
@@ -599,12 +618,18 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         api.call("/api/social/comments/$commentId/", "DELETE")
         if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { rows -> rows.filterNot { it.optInt("id") == commentId } }
         changeCommentCount(workoutId, -1)
+        refreshLatestComment(workoutId, commentId, null)
     }
     fun editSocialComment(commentId: Int, text: String, workoutId: Int) = run("social-comment-$commentId") {
         requireSocialOnline(); require(text.isNotBlank()) { "Введите комментарий" }
         require(socialList("comments").rows.any { it.optInt("id") == commentId && it.optJSONObject("user")?.optInt("id") == socialProfile.optInt("id") })
         val updated = api.call("/api/social/comments/$commentId/", "PATCH", obj("text" to text.trim())) as JSONObject
         if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { rows -> rows.map { if (it.optInt("id") == commentId) updated else it } }
+        refreshLatestComment(workoutId, commentId, updated)
+    }
+    private fun refreshLatestComment(workoutId: Int, commentId: Int, updated: JSONObject?) = changeWorkout(workoutId) {
+        if (it.optJSONObject("latest_comment")?.optInt("id") == commentId)
+            JSONObject(it.toString()).put("latest_comment", updated ?: JSONObject.NULL) else it
     }
     fun openPublication(date: String) {
         if (publicationLoading || date.isEmpty()) return
@@ -623,30 +648,42 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     }
     fun closePublication() { publicationRevision++; publicationPreview = null; publicationDate = ""; publicationLoading = false }
 
-    fun savePublication(date: String, payload: JSONObject) = run("publication") {
+    fun savePublication(date: String, payload: JSONObject) = run("social-publication") {
         requireSocialOnline()
         if (date != publicationDate) return@run
         val result = api.call(publicationPath(date), "PUT", payload) as JSONObject
         if (date != publicationDate) return@run
-        publicationPreview = result
-        socialPages.remove("publications")
-        if (plan.text("date") == date && plan.text("status") in finishedStatuses)
-            plan = applyPublication(plan, result)
-        updateSocialRows("feed") { rows ->
-            rows.map { row -> if (row.text("date") == date && row.optJSONObject("owner")?.optInt("id") == socialProfile.optInt("id")) applyPublication(row, result) else row }
-        }
+        closePublication()
+        publicationChanged(date, result)
         notice = if (result.optBoolean("published")) "Тренировка опубликована" else "Публикация скрыта"
     }
-    fun hidePublication(date: String) = run("publication") {
+    fun hidePublication(date: String) = run("social-publication") {
         requireSocialOnline()
         val result = obj("audience" to "nobody", "caption" to "", "show_weights" to false,
             "show_tonnage" to false, "comments_enabled" to true)
         api.call(publicationPath(date), "DELETE")
         if (publicationDate == date) closePublication()
-        socialPages.remove("publications")
-        if (plan.text("date") == date) plan = applyPublication(plan, result)
-        updateSocialRows("feed") { rows -> rows.filterNot { it.text("date") == date && it.optJSONObject("owner")?.optInt("id") == socialProfile.optInt("id") } }
+        publicationChanged(date, result)
         notice = "Публикация скрыта"
+    }
+    private fun publicationChanged(date: String, result: JSONObject) {
+        socialRevision++
+        val own = socialProfile.optInt("id")
+        socialPages.remove("profile:$own")
+        if (plan.text("date") == date && plan.text("status") in finishedStatuses) plan = applyPublication(plan, result)
+        for (key in listOf("feed", "publications")) updateSocialRows(key) { rows ->
+            rows.mapNotNull { row ->
+                if (row.text("date") == date && row.optJSONObject("owner")?.optInt("id") == own)
+                    result.takeIf { it.optBoolean("published") } else row
+            }
+        }
+        updateSocialRows("shareable") { rows -> rows.map {
+            if (it.text("date") == date) JSONObject(it.toString()).put("published", result.optBoolean("published")) else it
+        } }
+        if (screen == Screen.Social) {
+            refreshMyPublications()
+            if (own > 0) loadSocialList("profile:$own")
+        }
     }
     fun refreshMyPublications() = run("social-page-publications") {
         requireSocialOnline()
@@ -663,6 +700,10 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     fun updateSocialPrivacy(payload: JSONObject) = run("social-privacy") {
         requireSocialOnline()
         socialPrivacy = api.call("/api/social/privacy/", "PATCH", payload) as JSONObject
+        if (payload.text("workout_visibility") == "nobody") {
+            socialPages.remove("publications")
+            socialPages.remove("profile:${socialProfile.optInt("id")}")
+        }
         socialRevision++
         socialProfile = JSONObject(socialProfile.toString()).apply {
             put("display_name", socialPrivacy.text("display_name"))

@@ -1,0 +1,372 @@
+.community {
+  --aqua: #00766c;
+  --panel: white;
+  --line: #8595a62b;
+  --sub: #526374;
+}
+[data-theme='dark'] .community {
+  --aqua: #55efd9;
+  --panel: #191f27;
+  --sub: #a5b2bf;
+}
+.community [role='tablist'] {
+  background: none;
+  padding: 0;
+  gap: 22px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.community [role='tab'] {
+  flex: none;
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.community [role='tab'][aria-selected='true'] {
+  color: inherit;
+  border-color: var(--aqua);
+}
+.community [aria-label='Разделы сообщества'] button {
+  font-size: 19px;
+  font-weight: 800;
+}
+.community .new-post,
+.athletes b {
+  background: #55efd9;
+  color: #09262a;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  font-size: 26px;
+}
+.athletes {
+  display: flex;
+  gap: 11px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 9px 1px 0;
+}
+.athletes button {
+  position: relative;
+  width: 64px;
+  flex: none;
+  font-size: 13px;
+}
+.athletes button > :first-child {
+  outline: 2px solid var(--aqua);
+  outline-offset: 2px;
+  margin: 4px;
+}
+.athletes b {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  font-size: 16px;
+  width: 21px;
+  height: 21px;
+}
+.athletes button > span:last-child {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 3px;
+}
+.community section {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.post-card {
+  border-radius: 22px;
+  background: var(--panel);
+  overflow: hidden;
+  box-shadow: 0 2px 14px #08152509;
+  min-width: 0;
+}
+.post-card > button:first-child {
+  width: 100%;
+  padding: 13px 15px;
+}
+.post-card > button:first-child:after,
+.art-title:after {
+  content: '›';
+  font-size: 25px;
+  margin-left: auto;
+}
+.workout-art {
+  position: relative;
+  display: block;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 1.69;
+  max-height: 320px;
+  width: 100%;
+  background: radial-gradient(ellipse at 68% 12%, #267d7b, transparent 65%),
+    linear-gradient(130deg, #142a47, #093742);
+  color: white;
+}
+.workout-art > svg,
+.workout-art > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.workout-art:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 27%, #060d16ed);
+  z-index: -1;
+}
+.record-tag {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  background: #0a101adb;
+  color: #ffdc91;
+  display: flex;
+  gap: 6px;
+  border-radius: 20px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.art-title {
+  position: absolute;
+  bottom: 15px;
+  left: 15px;
+  right: 15px;
+  font-size: 14px;
+  padding-right: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.art-title strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.art-title:after {
+  position: absolute;
+  bottom: 0;
+  right: 2px;
+}
+.post-stats {
+  display: flex;
+  padding: 14px 0;
+  text-align: center;
+}
+.post-stats > span {
+  flex: 1;
+  font-size: clamp(10px, 3vw, 13px);
+  color: var(--sub);
+  padding-inline: 3px;
+  min-width: 0;
+}
+.post-stats > span + span {
+  border-left: 1px solid var(--line);
+}
+.post-stats strong {
+  display: block;
+}
+.post-stats > span::first-line,
+.post-stats strong {
+  font-size: clamp(15px, 4.6vw, 19px);
+  font-weight: 800;
+  color: rgb(var(--color-text, 30 41 59));
+}
+[data-theme='dark'] .post-stats > span::first-line,
+[data-theme='dark'] .post-stats strong {
+  color: white;
+}
+.post-actions {
+  margin-inline: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 14px;
+  font-size: 14px;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+.post-actions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.post-actions button:last-child {
+  color: var(--aqua);
+}
+.post-actions svg {
+  width: 20px;
+}
+.community .ui-dialog-panel > div.overflow-y-auto {
+  overscroll-behavior: contain;
+}
+[data-theme='dark'] .community .sports-profile {
+  background: #0e131a;
+}
+.sport-identity {
+  padding: 16px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 20%, #2dd4bf33, transparent 70%);
+}
+.sport-identity h3 {
+  font-size: 26px;
+  font-weight: 800;
+  margin-top: 8px;
+}
+.sport-stats {
+  display: flex;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+}
+.sport-stats span {
+  flex: 1;
+  white-space: pre-line;
+}
+.sport-stats span + span {
+  border-left: 1px solid var(--line);
+}
+.sport-stats span::first-line {
+  font-size: 18px;
+  font-weight: bold;
+}
+.activity {
+  background: var(--panel);
+  border-radius: 20px;
+  padding: 14px;
+  border: 1px solid var(--line);
+}
+.activity h3 {
+  font-size: 18px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+.activity-grid {
+  display: grid;
+  gap: 4px;
+  margin: 12px auto;
+  max-width: 440px;
+}
+.activity-grid span {
+  background: var(--line);
+  border-radius: 4px;
+  aspect-ratio: 1;
+}
+.workout-return {
+  position: fixed;
+  z-index: 28;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(calc(100% - 24px), 560px);
+  background: #173e3c;
+  color: #f4fffe;
+  padding: 7px 14px;
+  border: 1px solid #37746e;
+  border-radius: 17px;
+  box-shadow: 0 6px 24px #05182238;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.workout-return small {
+  color: #b4d7d2;
+}
+.workout-return strong {
+  color: #55efd9;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 1024px) {
+  [data-design='v2'] .workout-return {
+    left: calc(50% + var(--v2-sidebar-width) / 2);
+  }
+}
+.people-search,
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.people-search > div:first-child,
+.person-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.person-row {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+.person-row > div:first-child {
+  flex-basis: 155px;
+}
+.person-row [role='img'],
+.person-row img {
+  width: 50px;
+  height: 50px;
+}
+.community [aria-label='Друзья'][role='tablist'] {
+  gap: 16px;
+}
+.community [aria-label='Друзья'][role='tablist'] button {
+  font-size: 13px;
+}
+.community header button:first-of-type {
+  box-shadow: none;
+  background: none;
+}
+.community header button:first-of-type span {
+  background: var(--aqua);
+  color: var(--panel);
+  top: 1px;
+  right: 0;
+}
+.post-card > button:nth-child(2) {
+  position: relative;
+}
+.post-percent {
+  position: absolute;
+  top: 16px;
+  right: 14px;
+  background: #0e161fa8;
+  color: white;
+  border-radius: 20px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.post-stats > span {
+  white-space: pre-line;
+}
+.community:has([role='dialog']) .workout-return {
+  visibility: hidden;
+}
+body:has(.community [role='dialog']) {
+  overflow: hidden;
+}
+@media (max-width: 370px) {
+  .post-actions {
+    gap: 9px;
+    font-size: 13px;
+    margin-inline: 10px;
+  }
+  .post-actions button {
+    gap: 4px;
+  }
+}

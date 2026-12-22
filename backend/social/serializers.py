@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import base64
+import binascii
+from io import BytesIO
+
+from PIL import Image, ImageOps
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
@@ -192,8 +197,29 @@ class PrivacySerializer(serializers.ModelSerializer):
 class AvatarUploadSerializer(serializers.Serializer):
     avatar = serializers.ImageField()
 
+
+class JPEGField(serializers.Field):
+    def to_internal_value(self, value):
+        if not isinstance(value, str) or len(value) > 4 * 1024**2:
+            raise serializers.ValidationError("Нужен JPEG до 3 МиБ.")
+        try:
+            raw = base64.b64decode(value, validate=True)
+            with Image.open(BytesIO(raw), formats=["JPEG"]) as image:
+                if image.format != "JPEG" or image.width * image.height > 16_000_000:
+                    raise ValueError
+                image.thumbnail((2048, 2048))
+                clean = ImageOps.exif_transpose(image).convert("RGB")
+                output = BytesIO()
+                clean.save(output, "JPEG", quality=85)
+                return output.getvalue()
+        except (ValueError, binascii.Error, OSError, Image.DecompressionBombError, SyntaxError):
+            raise serializers.ValidationError("Некорректное изображение JPEG.")
+
+
 class PublicationSerializer(serializers.ModelSerializer):
+    photo_base64 = JPEGField(write_only=True, required=False, allow_null=True)
+
     class Meta:
         model = Publication
-        fields = ["audience", "caption", "show_weights", "show_tonnage", "comments_enabled"]
+        fields = ["photo_base64", "audience", "caption", "show_weights", "show_tonnage", "comments_enabled"]
         extra_kwargs = {"audience": {"required": True}}

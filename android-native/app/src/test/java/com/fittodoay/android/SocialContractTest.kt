@@ -6,8 +6,75 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SocialContractTest {
-    @Test fun communityStartsWithMutualFriendsBeforeFeed() {
-        assertEquals("friends", DEFAULT_SOCIAL_TAB)
+    @Test fun pagedNotificationsKeepWorkoutDestinationAfterMerging() {
+        val first = obj("id" to 3, "kind" to "like", "count" to 2, "workout_day_id" to 20)
+        val next = obj("id" to 2, "kind" to "comment", "workout_day_id" to 10)
+        val merged = socialPage("/api/social/notifications/", JSONArray().put(next), listOf(first))
+        val notes = socialNotes(merged.rows)
+        assertEquals(listOf("workout:20", "workout:10"), notes.map(::socialDestination))
+    }
+
+    @Test fun communityReturnUsesExistingDeadlineOrPartialProgressOnly() {
+        val pending = obj("exercise" to obj("source" to obj("name" to "Жим"), "sets" to JSONArray().put(obj()).put(obj())),
+            "set" to obj("set_index" to 2))
+        val progress = WorkoutProgress(0, 1, 1, 2, false)
+        val rest = communityReturn(pending, 123456L, false, progress)!!
+        assertEquals(123456L, rest.deadline)
+        assertEquals("Жим · 2/2", rest.title)
+        assertEquals("Отдых", rest.phase)
+        assertEquals("Подходы · 1/2", communityReturn(null, 0, false, progress)!!.title)
+        assertNull(communityReturn(null, 0, false, progress.copy(doneSets = 0)))
+        assertNull(communityReturn(null, 0, false, progress.copy(doneSets = 2)))
+        assertNull(communityReturn(null, 0, false, progress.copy(early = true)))
+    }
+
+    @Test fun shareableEditorDistinguishesKeepingReplacingAndRemovingPhoto() {
+        assertEquals("/api/social/shareable/", socialListPath("shareable"))
+        fun fields(photo: ByteArray? = null, remove: Boolean = false) =
+            publicationEditorFields("friends", "Жим", false, true, true, photo, remove)
+        assertFalse(fields().has("photo_base64"))
+        assertSame(JSONObject.NULL, fields(remove = true).get("photo_base64"))
+        val jpeg = byteArrayOf(-1, -40, -1, -39)
+        assertArrayEquals(jpeg, java.util.Base64.getDecoder().decode(fields(jpeg).getString("photo_base64")))
+        assertThrows(IllegalArgumentException::class.java) { fields(ByteArray(3 * 1024 * 1024 + 1)) }
+        assertThrows(IllegalArgumentException::class.java) { fields(jpeg, true) }
+    }
+
+    @Test fun profileShowsOnlyReturnedActivityAndRecordsForLast84Days() {
+        val stats = obj("weekly_streak" to 4, "activity" to JSONArray().put(obj("date" to "2026-12-22", "set_count" to 7))
+            .put(obj("date" to "2025-01-01", "set_count" to 21)), "records" to JSONArray().put(obj("exercise_name" to "Жим", "weight" to 60, "reps" to 2, "date" to "2026-12-21")))
+        val data = sportsProfile(obj("stats" to stats), java.time.LocalDate.parse("2026-12-22"))!!
+        assertEquals(84, data.days.size)
+        assertEquals(7, data.days.last().second)
+        assertEquals(7, data.days.sumOf { it.second })
+        assertEquals(4, data.streak)
+        assertEquals("Жим · 60 кг × 2", data.records.single().first)
+        assertNull(sportsProfile(JSONObject()))
+        assertEquals("/api/social/profile/27/workouts/", socialListPath("profile:27"))
+        assertNull(socialListPath("profile:../"))
+    }
+
+    @Test fun activeAthleteOpensLatestVisiblePostWithConversation() {
+        fun post(id: Int, user: Int, published: Boolean = true) = obj("id" to id, "owner" to obj("id" to user),
+            "published" to published, "photo_url" to "/api/social/workouts/$id/photo/",
+            "record" to obj("exercise_name" to "Жим", "weight" to 42.5, "reps" to 5),
+            "latest_comment" to obj("id" to 4, "text" to "Как?", "user" to obj("display_name" to "Ира")))
+        val rows = listOf(post(8, 2, false), post(7, 2), post(6, 2), post(5, 1), post(4, 3))
+        val athletes = activeAthletes(rows, 1)
+        assertEquals(listOf(7, 4), athletes.map { it.id })
+        val first = athletes.first()
+        assertFalse(first.showTonnage)
+        assertEquals("/api/social/workouts/7/photo/", first.photoPath)
+        assertEquals("Жим · 42,5 кг × 5", first.record)
+        assertEquals("@Ира ", first.latestComment!!.replyPrefix())
+        val reaction = applySocialFire(first.raw, obj("fired" to true, "fire_count" to 12))
+        val updated = parseSocialFeed(JSONArray().put(reaction)).single()
+        assertTrue(updated.fired)
+        assertEquals(12, updated.fireCount)
+    }
+
+    @Test fun communityStartsWithFeedBeforeFriends() {
+        assertEquals("feed", DEFAULT_SOCIAL_TAB)
         assertEquals(listOf("feed" to "Лента", "friends" to "Друзья"), SOCIAL_TABS)
     }
 

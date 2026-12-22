@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SocialPage } from './SocialPage';
 
 const api = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/api', () => ({ apiFetch: api }));
+vi.mock('@/lib/api', () => ({ apiFetch: api,resolveApiUrl:(p:string)=>p }));
 vi.mock('@/state/AuthContext', () => ({
   useAuth: () => ({
     token: 'social-token',
@@ -35,7 +35,7 @@ function renderSocial(tab: 'feed' | 'friends' | null = 'feed') {
       <SocialPage />
     </SWRConfig>,
   );
-  if (tab === 'feed') fireEvent.click(screen.getByRole('tab', { name: 'Лента' }));
+  if (tab === 'friends') fireEvent.click(screen.getByRole('tab', { name: 'Друзья' }));
   return result;
 }
 
@@ -214,7 +214,7 @@ describe('SocialPage feed', () => {
     expect(await screen.findByText('85%')).toBeTruthy();
     expect(screen.getByText('3 упражнения')).toBeTruthy();
     fireEvent.click(screen.getByText('Показать ещё'));
-    expect(await screen.findByText(/Спина/)).toBeTruthy();
+    expect(await screen.findByText('Спина')).toBeTruthy();
     expect(screen.getAllByRole('article')).toHaveLength(2);
   });
   it('keeps failed comment drafts and hides unauthorized delete', async () => {
@@ -232,7 +232,7 @@ describe('SocialPage feed', () => {
   it('renders feed cards and opens workout details with comments', async () => {
     renderSocial();
 
-    expect(await screen.findByText('Анна')).toBeTruthy();
+    expect(await screen.findByLabelText('Профиль: Анна')).toBeTruthy();
     expect(screen.getByText('Сила · Ноги')).toBeTruthy();
     expect(screen.getByText('8 подходов')).toBeTruthy();
     expect(screen.getByText('2 450 кг')).toBeTruthy();
@@ -257,7 +257,7 @@ describe('SocialPage feed', () => {
       target: { value: 'Так держать' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Добавить комментарий' }));
-    expect(await screen.findByText('Так держать')).toBeTruthy();
+    expect(await within(screen.getByRole('dialog')).findByText('Так держать')).toBeTruthy();
     expect(api).toHaveBeenCalledWith(
       '/api/social/workouts/41/comments/',
       expect.objectContaining({
@@ -467,16 +467,20 @@ it('shows caption, known duration and no private tonnage after pulling to refres
  const feed=screen.getByLabelText('Лента тренировок');
  fireEvent.touchStart(feed,{touches:[{clientY:100}]});fireEvent.touchEnd(feed,{changedTouches:[{clientY:200}]});await screen.findByText('День 2');
 });
-it('opens mutual friends first without needing the feed tab',async()=>{
- const normal=api.getMockImplementation()!;
- api.mockImplementation((p,o)=>p==='/api/social/friends/'?Promise.resolve({results:[{id:8,display_name:'Оля',is_following:true,follows_me:true}]}):normal(p,o));
- renderSocial(null);expect(await screen.findByText('Оля')).toBeTruthy();expect(screen.queryByLabelText('Лента тренировок')).toBeNull();expect(api).toHaveBeenCalledWith('/api/social/friends/',expect.anything());
+it('opens feed first with one shortcut per athlete across pages',async()=>{
+ renderSocial(null);
+ const strip=await screen.findByLabelText('Активные спортсмены');
+ fireEvent.click(await screen.findByText('Показать ещё'));
+ await screen.findByText('Спина');
+ expect(within(strip).getAllByRole('button')).toHaveLength(2);
+ fireEvent.click(within(strip).getByLabelText('Последняя тренировка: Анна'));
+ await screen.findByText('Сильно!');
 });
 it('edits own comment in place without changing count',async()=>{
  const normal=api.getMockImplementation()!;
  api.mockImplementation((p,o)=>p==='/api/social/comments/9/' && o.method==='PATCH'?Promise.resolve({id:9,user:{id:1,display_name:'Маша'},text:JSON.parse(o.body).text,created_at:'2026-12-11'}):normal(p,o));
  renderSocial();fireEvent.click(await screen.findByText('Подробнее'));fireEvent.click(await screen.findByText('Изменить'));
- fireEvent.change(screen.getByLabelText('Изменить комментарий'),{target:{value:'Отлично'}});fireEvent.click(screen.getByText('Сохранить комментарий'));await screen.findByText('Отлично');expect(screen.queryByText('Сильно!')).toBeNull();screen.getByText('Комментарии 1');
+ fireEvent.change(screen.getByLabelText('Изменить комментарий'),{target:{value:'Отлично'}});fireEvent.click(screen.getByText('Сохранить комментарий'));await screen.findByText('Отлично');expect(screen.queryByText('Сильно!')).toBeNull();screen.getByLabelText('Открыть комментарии, 1');
 });
 it('keeps comments readable but removes composer when closed',async()=>{
  const normal=api.getMockImplementation()!;api.mockImplementation(async(p,o)=>p==='/api/social/workouts/41/'?{...await normal(p,o),comments_enabled:false}:normal(p,o));
@@ -508,5 +512,324 @@ it('edits then hides from my publications with fresh day details',async()=>{
  const normal=api.getMockImplementation()!;const item={...feedItem,owner:{id:1,display_name:'Маша'},published:true,audience:'followers',caption:'Вчера',comments_enabled:true};const path='/api/social/publications/2026-12-11/';api.mockImplementation(async(p,o)=>{if(p==='/api/social/publications/')return {results:item.published?[{...item}]:[]};if(p===path){if(o.method==='DELETE'){item.published=false;return;}if(o.method==='PUT')Object.assign(item,JSON.parse(o.body));return {...item,sets:[]}}return normal(p,o)});renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Мои публикации'));await screen.findByText('Опубликовано · Подписчики');fireEvent.click(screen.getByText('Изменить'));fireEvent.change(await screen.findByLabelText('Подпись'),{target:{value:'Новая подпись'}});fireEvent.click(screen.getByText('Сохранить публикацию'));await waitFor(()=>expect(screen.queryByLabelText('Подпись')).toBeNull());await screen.findByText('Новая подпись');fireEvent.click(screen.getByText('Скрыть'));await screen.findByText('Публикаций пока нет.');expect(item.published).toBe(false);
 });
 it('saves a publication to only me and converts it to unpublished',async()=>{
- let sent;const normal=api.getMockImplementation()!;const path='/api/social/publications/2026-12-11/';api.mockImplementation(async(p,o)=>{if(p==='/api/social/publications/')return {results:[{...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:sent?.audience!=='nobody',audience:sent?.audience??'friends'}]};if(p===path){if(o.method==='PUT'){sent=JSON.parse(o.body);return {...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:false,sets:[]}}return {...feedItem,owner:{id:1,display_name:'Маша'},published:true,audience:'friends',sets:[]}}return normal(p,o)});renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Мои публикации'));fireEvent.click(await screen.findByText('Изменить'));await screen.findByLabelText('Подпись');fireEvent.click(within(screen.getByRole('dialog',{name:'Изменить публикацию'})).getByLabelText('Только я'));fireEvent.click(screen.getByText('Сохранить публикацию'));await screen.findByText('Поделиться');expect(sent.audience).toBe('nobody');
+ let sent:{audience?:string}={};const normal=api.getMockImplementation()!;const path='/api/social/publications/2026-12-11/';api.mockImplementation(async(p,o)=>{if(p==='/api/social/publications/')return {results:[{...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:sent?.audience!=='nobody',audience:sent?.audience??'friends'}]};if(p===path){if(o.method==='PUT'){sent=JSON.parse(o.body);return {...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:false,sets:[]}}return {...feedItem,owner:{id:1,display_name:'Маша'},published:true,audience:'friends',sets:[]}}return normal(p,o)});renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Мои публикации'));fireEvent.click(await screen.findByText('Изменить'));await screen.findByLabelText('Подпись');fireEvent.click(within(screen.getByRole('dialog',{name:'Изменить публикацию'})).getByLabelText('Только я'));fireEvent.click(screen.getByText('Сохранить публикацию'));await screen.findByText('Поделиться');expect(sent.audience).toBe('nobody');
+});
+it('chooses finished day from plus', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/shareable/'
+      ? { results: [{ ...feedItem, published: false }] }
+      : p === '/api/social/publications/2026-12-11/'
+        ? {
+            ...feedItem,
+            owner: { id: 1, display_name: 'Маша' },
+            sets: [],
+            published: false,
+          }
+        : normal(p, o),
+  );
+  renderSocial();
+  fireEvent.click(screen.getByLabelText('Создать публикацию'));
+  fireEvent.click(await screen.findByLabelText('Выбрать тренировку 2026-12-11'));
+  await screen.findByLabelText('Предпросмотр публикации');
+});
+it('reacts to a record from feed', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/feed/'
+      ? {
+          results: [
+            {
+              ...feedItem,
+              show_weights: true,
+              record: { exercise_name: 'Тяга', weight: 140, reps: 3 },
+              fire_count: 4,
+              fired_by_me: false,
+            },
+          ],
+        }
+      : p.endsWith('/fire/')
+        ? { fired: o.method === 'POST', fire_count: o.method === 'POST' ? 5 : 4 }
+        : normal(p, o),
+  );
+  renderSocial();
+  await screen.findByText('Личный рекорд');
+  screen.getByText(/Тяга · 140 кг × 3/);
+  fireEvent.click(screen.getByLabelText('Огонь'));
+  expect((await screen.findByLabelText('Убрать огонь')).textContent).toContain('5');
+  fireEvent.click(screen.getByLabelText('Убрать огонь'));
+  await screen.findByLabelText('Огонь');
+  expect(api).toHaveBeenCalledWith('/api/social/workouts/41/fire/', {
+    token: 'social-token',
+    method: 'DELETE',
+  });
+});
+it('replies inline and in detail', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/feed/'
+      ? {
+          results: [
+            {
+              ...feedItem,
+              latest_comment: { id: 5, user: feedItem.owner, text: 'Как дела?' },
+            },
+          ],
+        }
+      : normal(p, o),
+  );
+  renderSocial();
+  await screen.findByText('Как дела?');
+  fireEvent.click(screen.getByText('Ответить'));
+  const input = screen.getByLabelText(
+    'Комментарий к тренировке Анна',
+  ) as HTMLInputElement;
+  expect(input.value).toBe('@Анна ');
+  fireEvent.change(input, { target: { value: '@Анна Отлично' } });
+  fireEvent.click(screen.getByLabelText('Отправить ответ'));
+  await screen.findByText('Так держать');
+  expect(api).toHaveBeenCalledWith(
+    '/api/social/workouts/41/comments/',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ text: '@Анна Отлично' }),
+    }),
+  );
+  fireEvent.click(screen.getByText('Подробнее'));
+  await screen.findByText('Сильно!');
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('Ответить'));
+  expect((screen.getByLabelText('Новый комментарий') as HTMLTextAreaElement).value).toBe(
+    '@Маша ',
+  );
+});
+it('opens full sports profile and recent workout', async () => {
+  const normal = api.getMockImplementation()!;
+  const date = new Date().toLocaleDateString('sv-SE');
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/profile/2/'
+      ? {
+          ...(await normal(p, o)),
+          stats: {
+            workouts_count: 9,
+            weekly_streak: 3,
+            activity: [{ date, set_count: 12 }],
+            records: [{ date, exercise_name: 'Тяга', weight: 105, reps: 5 }],
+            followers_count: 2,
+            following_count: 3,
+            likes_received: 7,
+          },
+        }
+      : p === '/api/social/profile/2/workouts/'
+        ? { results: [{ ...feedItem, caption: 'Финиш' }] }
+        : normal(p, o),
+  );
+  renderSocial();
+  fireEvent.click(await screen.findByLabelText('Профиль: Анна'));
+  await screen.findByText('3 нед. подряд');
+  screen.getByTitle(`${date} · 12 подходов`);
+  screen.getByText('105 кг × 5');
+  await screen.findByText('Финиш');
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('Подробнее'));
+  await screen.findByText('Сильно!');
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Тренировка Анна' })).getByLabelText(
+      'Закрыть',
+    ),
+  );
+  screen.getByText('Финиш');
+});
+it('loads authenticated workout photo', async () => {
+  const normal = api.getMockImplementation()!;
+  const fetcher = vi.fn(async () => new Response(new Blob(['jpeg'])));
+  vi.stubGlobal('fetch', fetcher);
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/feed/'
+      ? {
+          results: [
+            {
+              ...feedItem,
+              photo_url: 'https://remote.invalid/api/social/workouts/41/photo/',
+            },
+          ],
+        }
+      : normal(p, o),
+  );
+  renderSocial();
+  expect((await screen.findByAltText('Фото тренировки')).getAttribute('src')).toBe(
+    'blob:preview',
+  );
+  expect(fetcher).toHaveBeenCalledWith(
+    '/api/social/workouts/41/photo/',
+    expect.objectContaining({ headers: { Authorization: 'Token social-token' } }),
+  );
+  cleanup();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+});
+it('resizes publication image and sends raw jpeg', async () => {
+  const normal = api.getMockImplementation()!;
+  const day = {
+    ...feedItem,
+    owner: { id: 1, display_name: 'Маша' },
+    published: false,
+    sets: [],
+  };
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/shareable/'
+      ? { results: [day] }
+      : p.includes('publications/2026')
+        ? {
+            ...day,
+            audience: 'friends',
+            photo_url: o?.method === 'PUT' ? '/api/social/workouts/41/photo/' : null,
+          }
+        : normal(p, o),
+  );
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(async () => ({ width: 3200, height: 1600, close: vi.fn() })),
+  );
+  const drawImage = vi.fn();
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  const jpeg = vi
+    .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+    .mockReturnValue('data:image/jpeg;base64,UkFX');
+  try {
+    renderSocial();
+    fireEvent.click(screen.getByLabelText('Создать публикацию'));
+    fireEvent.click(await screen.findByLabelText('Выбрать тренировку 2026-12-11'));
+    fireEvent.change(await screen.findByLabelText('Фото публикации'), {
+      target: { files: [new File(['test'], 'a.png', { type: 'image/png' })] },
+    });
+    await screen.findByAltText('Фото тренировки');
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1600, 800);
+    fireEvent.click(screen.getByText('Опубликовать'));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        '/api/social/publications/2026-12-11/',
+        expect.objectContaining({
+          method: 'PUT',
+          body: expect.stringContaining('"photo_base64":"UkFX"'),
+        }),
+      ),
+    );
+  } finally {
+    context.mockRestore();
+    jpeg.mockRestore();
+  }
+});
+it('omits empty friend badges', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/privacy/'
+      ? {
+          ...(await normal(p, o)),
+          requests_count: 0,
+          friends_count: 0,
+          followers_count: 0,
+          following_count: 0,
+        }
+      : normal(p, o),
+  );
+  renderSocial('friends');
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith('/api/social/privacy/', expect.anything()),
+  );
+  expect(screen.queryAllByText(/ · 0$/)).toHaveLength(0);
+  screen.getByRole('searchbox');
+  screen.getByText('Пригласить');
+});
+it('removes an existing workout photo explicitly', async () => {
+  const normal = api.getMockImplementation()!;
+  const day = {
+    ...feedItem,
+    owner: { id: 1, display_name: 'Маша' },
+    published: true,
+    audience: 'friends',
+    photo_url: '/api/social/workouts/41/photo/',
+    sets: [],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(new Blob(['jpeg']))),
+  );
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/shareable/'
+      ? { results: [day] }
+      : p.includes('publications/2026')
+        ? day
+        : normal(p, o),
+  );
+  renderSocial();
+  fireEvent.click(screen.getByLabelText('Создать публикацию'));
+  fireEvent.click(await screen.findByLabelText('Выбрать тренировку 2026-12-11'));
+  await screen.findByAltText('Фото тренировки');
+  fireEvent.click(screen.getByText('Удалить фото'));
+  expect(screen.queryByAltText('Фото тренировки')).toBeNull();
+  fireEvent.click(screen.getByText('Сохранить публикацию'));
+  await screen.findByRole('alert');
+  expect(api).toHaveBeenCalledWith(
+    '/api/social/publications/2026-12-11/',
+    expect.objectContaining({
+      method: 'PUT',
+      body: expect.stringContaining('"photo_base64":null'),
+    }),
+  );
+});
+it('refreshes sports profile when hiding a post', async () => {
+  const normal = api.getMockImplementation()!;
+  let published = true;
+  const item = {
+    ...feedItem,
+    owner: { id: 1, display_name: 'Маша' },
+    published: true,
+    audience: 'friends',
+    caption: 'Спрячь меня',
+  };
+  api.mockImplementation(async (p, o) => {
+    if (p === '/api/social/profile/1/workouts/' || p === '/api/social/publications/')
+      return { results: published ? [item] : [] };
+    if (p.includes('publications/2026') && o.method === 'DELETE') {
+      published = false;
+      return;
+    }
+    return normal(p, o);
+  });
+  renderSocial();
+  fireEvent.click(screen.getByLabelText('Мой профиль'));
+  await screen.findByText('Спрячь меня');
+  fireEvent.click(screen.getByText('Мои публикации'));
+  fireEvent.click(await screen.findByText('Скрыть'));
+  await screen.findByText('Публикаций пока нет.');
+  expect(screen.queryByText('Спрячь меня')).toBeNull();
+});
+it('jumps to discussion instead of the set list', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation((p, o) => normal(p, o));
+  renderSocial();
+  fireEvent.click(await screen.findByLabelText('Открыть комментарии, 1'));
+  await screen.findByText('Сильно!');
+  expect(document.activeElement?.textContent).toBe('Комментарии');
+});
+it('returns to previous feed position after friends', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation((p, o) => normal(p, o));
+  const scroll = vi.fn();
+  vi.stubGlobal('scrollTo', scroll);
+  renderSocial();
+  await screen.findByText('Подробнее');
+  vi.stubGlobal('scrollY', 412);
+  fireEvent.click(screen.getByText('Друзья'));
+  vi.stubGlobal('scrollY', 0);
+  fireEvent.click(screen.getByText('Лента'));
+  expect(scroll).toHaveBeenLastCalledWith(0, 412);
+});
+it('reaches privacy before scrolling through own posts', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation((p, o) => normal(p, o));
+  renderSocial();
+  fireEvent.click(screen.getByLabelText('Мой профиль'));
+  fireEvent.click(await screen.findByLabelText('Настройки профиля'));
+  expect(document.activeElement?.textContent).toBe('Профиль и приватность');
 });

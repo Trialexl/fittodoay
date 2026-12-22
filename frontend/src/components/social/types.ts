@@ -5,7 +5,13 @@ export type SocialOwner = {
   avatar_url?: string | null;
 };
 
+export type PersonalBest = { exercise_name: string; weight: number; reps: number | null };
 export type FeedItem = {
+  photo_url?: string | null;
+  record?: PersonalBest | null;
+  latest_comment?: SocialComment | null;
+  fire_count?: number;
+  fired_by_me?: boolean;
   id: number;
   owner: SocialOwner;
   date: string;
@@ -15,8 +21,13 @@ export type FeedItem = {
   completion_percent: number;
   set_count: number;
   tonnage: number | null;
- caption:string;show_weights:boolean;show_tonnage:boolean;audience:Privacy["workout_visibility"];published:boolean;
- duration_minutes:number|null;comments_enabled:boolean;
+  caption: string;
+  show_weights: boolean;
+  show_tonnage: boolean;
+  audience: Privacy['workout_visibility'];
+  published: boolean;
+  duration_minutes: number | null;
+  comments_enabled: boolean;
   muscles: string[];
   like_count: number;
   comment_count: number;
@@ -49,6 +60,9 @@ export type Member = SocialOwner & {
 export type FollowRequest = { id: number; user: Member };
 export type Profile = Member & {
   stats?: {
+    activity?: { date: string; set_count: number }[];
+    weekly_streak?: number;
+    records?: (PersonalBest & { date: string })[];
     workouts_count: number;
     followers_count: number;
     following_count: number;
@@ -56,7 +70,15 @@ export type Profile = Member & {
   };
   workout_visibility: 'nobody' | 'friends' | 'followers';
 };
-export type Privacy = {auto_publish:boolean;show_weights:boolean;show_tonnage:boolean;notify_workouts:boolean;friends_count:number;followers_count:number;following_count:number;requests_count:number;
+export type Privacy = {
+  auto_publish: boolean;
+  show_weights: boolean;
+  show_tonnage: boolean;
+  notify_workouts: boolean;
+  friends_count: number;
+  followers_count: number;
+  following_count: number;
+  requests_count: number;
   display_name: string;
   nickname: string | null;
   workout_visibility: Profile['workout_visibility'];
@@ -65,7 +87,8 @@ export type Privacy = {auto_publish:boolean;show_weights:boolean;show_tonnage:bo
 export type Notice = {
   id: number;
   actor: Member | null;
-  kind: string; count:number;
+  kind: string;
+  count: number;
   message: string;
   created_at: string;
   workout_day_id: number | null;
