@@ -273,7 +273,7 @@ def generate_daily_plan(user, target_date: date | None = None) -> WorkoutDay:
     day.save(
         update_fields=["plan_snapshot", "source_folder_ids", "source_template_ids"]
     )
-    update_workout_status(day)
+    update_workout_status(day, allow_publish=False)
     return day
 
 
@@ -290,13 +290,19 @@ def active_set_progress(day: WorkoutDay):
     return expected, expected & recorded
 
 
-def update_workout_status(day: WorkoutDay):
+@transaction.atomic
+def update_workout_status(day: WorkoutDay, *, allow_publish=True):
+    from social.services import hide_on_resume, publish_on_completion
+
     expected, recorded = active_set_progress(day)
     if expected and expected == recorded:
         if day.status != WorkoutDay.Status.COMPLETED:
             day.status = WorkoutDay.Status.COMPLETED
             day.save(update_fields=["status"])
+            if allow_publish:
+                publish_on_completion(day)
     else:
         if day.status != WorkoutDay.Status.PENDING:
+            hide_on_resume(day)
             day.status = WorkoutDay.Status.PENDING
             day.save(update_fields=["status"])

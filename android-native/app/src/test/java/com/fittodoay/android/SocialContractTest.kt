@@ -6,6 +6,79 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SocialContractTest {
+    @Test fun communityStartsWithMutualFriendsBeforeFeed() {
+        assertEquals("friends", DEFAULT_SOCIAL_TAB)
+        assertEquals(listOf("feed" to "Лента", "friends" to "Друзья"), SOCIAL_TABS)
+    }
+
+    @Test fun privateMetricsStayHiddenAndCommentEditingUsesTextKey() {
+        val anonymous = parseSocialFeed(obj("results" to org.json.JSONArray().put(obj("id" to 1, "tonnage" to JSONObject.NULL, "published" to true)))).single()
+        assertEquals(0.0, anonymous.tonnage, 0.0)
+        assertFalse(anonymous.showTonnage)
+        val own = parseSocialFeed(obj("results" to org.json.JSONArray().put(obj("id" to 1, "tonnage" to 120.0, "published" to true)))).single()
+        assertTrue(own.showTonnage)
+        assertEquals("Новый", updateComment(obj("id" to 2, "text" to "Старый"), "  Новый ").getString("text"))
+        val notes = socialNotes(obj("results" to org.json.JSONArray().put(obj("id" to 1, "kind" to "like", "count" to 3))))
+        assertTrue(notes.single().getString("message").contains("3"))
+    }
+
+    @Test fun publicationPayloadPreservesCaptionAndReusesPublishedMetrics() {
+        val day = obj("id" to 7, "status" to "completed", "date" to "2026-12-12")
+        val payload = publicationPayload(day, "Далось тяжело", "friends", true, false, true)
+        assertEquals("Далось тяжело", payload!!.getString("caption"))
+        assertEquals("friends", payload.getString("audience"))
+        assertFalse(payload.getBoolean("show_tonnage"))
+        assertTrue(payload.getBoolean("comments_enabled"))
+        try { publicationPayload(day, "x".repeat(1001), "friends", false, false, true); fail("Long caption must be rejected") } catch (_: IllegalArgumentException) { }
+        assertEquals(false, publicationPayload(day, "", "nobody", true, true, false)!!.getBoolean("show_weights"))
+        assertNull(publicationPayload(obj("status" to "unfinished"), "", "friends", false, false, true))
+        val existing = obj("audience" to "followers", "caption" to "Старое", "show_weights" to true,
+            "show_tonnage" to true, "comments_enabled" to false, "published" to true, "likes" to 8, "tonnage" to 120.0, "owner" to obj("id" to 3))
+        val updated = applyPublication(existing, obj("audience" to "nobody", "caption" to "",
+            "show_weights" to false, "show_tonnage" to false, "comments_enabled" to true))
+        assertEquals("nobody", updated.getString("audience")); assertFalse(updated.getBoolean("published"))
+        assertEquals(8, updated.getInt("likes")); assertEquals(120.0, updated.getDouble("tonnage"), 0.0)
+        assertEquals("", updated.getString("caption"))
+        assertEquals(existing.getJSONObject("owner").toString(), updated.getJSONObject("owner").toString())
+    }
+
+    @Test fun socialGraphUsesAccountNotRequestAndNeverRefollowsOnUnblock() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.start()
+        try {
+            val api = Api(server.url("/").toString().trimEnd('/')) { "unit" }
+            val row = obj("id" to 9, "user" to obj("id" to 42))
+            val calls = listOf("DELETE /api/social/followers/42/", "POST /api/social/users/42/block/", "DELETE /api/social/users/42/block/")
+            calls.forEach { server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(204)) }
+            kotlinx.coroutines.runBlocking {
+                for (action in listOf(ConnectionAction.Remove, ConnectionAction.Block, ConnectionAction.Unblock))
+                    api.changeConnection(row, action)
+            }
+            assertEquals(3, server.requestCount)
+            assertEquals(calls, calls.map { server.takeRequest().run { "$method $path" } })
+        } finally { server.shutdown() }
+    }
+
+    @Test fun invitationIsLocalQrAndOnlyResolvesAProfileOnOurOrigin() {
+        val url = inviteUrl(42)
+        assertEquals(BuildConfig.SERVER_URL + "/social?invite=42", url)
+        assertEquals(42, invitedAccount(url))
+        for (invalid in listOf(url.replace("https", "http"), url.replace("/social", ".evil/social"),
+            url + "&invite=2", url + "/follow/", url.replace("42", "0"), url + "99999999999")) assertNull(invitedAccount(invalid))
+        val qr = inviteQr(42)
+        assertEquals(url, com.google.zxing.qrcode.decoder.Decoder().decode(qr).text)
+    }
+
+    @Test fun sharingDefaultsSupportFriendsWithoutRevivingPrivateHistory() {
+        val defaults = socialPrivacyPayload("friends")
+        for (field in listOf("auto_publish", "show_weights", "show_tonnage", "notify_workouts"))
+            assertFalse(defaults.getBoolean(field))
+        val privateEdit = socialPrivacyPayload("nobody", autoPublish = true, previous = "nobody")
+        assertFalse(privateEdit.has("workout_visibility"))
+        assertFalse(privateEdit.getBoolean("auto_publish"))
+        assertEquals("nobody", socialPrivacyPayload("nobody", previous = "followers").getString("workout_visibility"))
+    }
+
     @Test fun socialRoutesRemainOnlineOnlyAndSearchStartsAtThreeCharacters() {
         assertFalse(isLocalDataPath("/api/social/feed/"))
         assertNull(socialUserSearchPath("ab"))
@@ -81,7 +154,7 @@ class SocialContractTest {
 
     @Test fun privacyOnlySendsCommunityFields() {
         val settings = socialPrivacyPayload("nobody", "approval", " Лена ", " fit_1 ")
-        assertEquals(4, settings.length())
+        assertEquals(8, settings.length())
         assertEquals("Лена", settings.getString("display_name"))
         assertEquals("fit_1", settings.getString("nickname"))
         assertEquals("approval", settings.getString("follow_policy"))

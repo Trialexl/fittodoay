@@ -485,6 +485,9 @@ class WorkoutCompletionView(APIView):
         )
         if day.status != target:
             day.status = target
+            if self.resume:
+                from social.services import hide_on_resume
+                hide_on_resume(day)
             day.finish_reason = "" if self.resume else data["reason"]
             day.save(update_fields=["status", "finish_reason", "updated_at"])
         return _plan_response(day)

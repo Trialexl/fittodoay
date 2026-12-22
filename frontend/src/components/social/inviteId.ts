@@ -1,0 +1,1 @@
+export function inviteId(params:Pick<URLSearchParams,'getAll'>){const ids=params.getAll('invite');return ids.length===1 && /^[1-9]\d*$/.test(ids[0]) && Number.isSafeInteger(Number(ids[0]))?Number(ids[0]):null;}

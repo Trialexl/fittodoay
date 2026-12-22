@@ -1,10 +1,11 @@
+import {Invite} from './Invite';
 import { useEffect, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { useAuth } from '@/state/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { apiFetch } from '@/lib/api';
-import { Person, Tabs, card, muted, useList, type Page } from './common';
+import { usePrivacy,Person, Tabs, card, muted, useList, type Page } from './common';
 import type { Member, Status, FollowRequest } from './types';
 
 export function Follow({ person }: { person: Member }) {
@@ -50,7 +51,7 @@ export function Follow({ person }: { person: Member }) {
           false,
         );
       void mutate(`/api/social/profile/${person.id}/`);
-      void mutate(`/api/social/profile/${user?.id}/`);
+      void mutate(`/api/social/profile/${user?.id}/`);void mutate('/api/social/privacy/');void mutate('/api/social/friends/');
       void mutate('/api/social/feed/');
     } catch {
       setError(true);
@@ -93,7 +94,7 @@ function Requests({ open }: Open) {
           data && { ...data, results: data.results.filter((row) => row.id !== id) },
         false,
       );
-      void mutate(`/api/social/profile/${user?.id}/`);
+      void mutate(`/api/social/profile/${user?.id}/`);void mutate('/api/social/privacy/');void mutate('/api/social/friends/');
       void mutate('/api/social/followers/');
     } catch {
       setError(true);
@@ -131,11 +132,22 @@ function Requests({ open }: Open) {
   );
 }
 const groups = {
-  search: 'Поиск',
+  friends: 'Взаимные',
   followers: 'Подписчики',
   following: 'Подписки',
   requests: 'Заявки',
 };
+export function RelationshipAction({person,done,action}:{person:Member;done:()=>void;action:'block'|'unblock'|'remove'}){
+ const {token,user}=useAuth();const {mutate}=useSWRConfig();
+ const [confirm,setConfirm]=useState(false);const [busy,setBusy]=useState(false);const [failed,setFailed]=useState(false);
+ const remove=action==='remove';const block=action==='block';const label=remove?'Удалить из подписчиков':block?'Заблокировать':'Разблокировать';
+ async function submit(){setBusy(true);setFailed(false);try{
+ await apiFetch(remove?`/api/social/followers/${person.id}/`:`/api/social/users/${person.id}/block/`,{token,method:block?'POST':'DELETE'});
+ if(remove){done();void mutate(key=>typeof key==='string' && /^\/api\/social\/(friends|profile|privacy|following|users)\//.test(key) && key!==`/api/social/profile/${user?.id}/`,undefined,{revalidate:true});}
+ else{done();void mutate(key=>typeof key==='string' && key.startsWith('/api/social/') && !key.startsWith('/api/social/privacy/') && key!==`/api/social/profile/${user?.id}/`,undefined,{revalidate:true});void mutate('/api/social/privacy/');}
+ }catch{setFailed(true)}finally{setBusy(false)}}
+ return confirm?<div className="w-full space-y-2"><p>{label}: {person.display_name}?</p>{!remove&&<p className={muted}>{block?'Обе подписки и заявки будут удалены. Вы не увидите друг друга.':'Подписки не восстановятся.'}</p>}{failed&&<p role="alert">Не удалось изменить список.</p>}<Button loading={busy} onClick={submit}>Подтвердить</Button><Button disabled={busy} variant="ghost" onClick={()=>setConfirm(false)}>Отмена</Button></div>:<Button variant="ghost" onClick={()=>setConfirm(true)}>{label}</Button>
+}
 function People({ path, empty, open }: Open & { path: string; empty: string }) {
   const list = useList<Member>(path);
   return (
@@ -151,13 +163,13 @@ function People({ path, empty, open }: Open & { path: string; empty: string }) {
               open={open}
               caption={[
                 person.nickname && '@' + person.nickname,
-                person.follows_me && 'Подписан на вас',
+                person.follows_me && (person.is_following?'Взаимная подписка':'Подписан на вас'),
               ]
                 .filter(Boolean)
                 .join(' · ')}
             />
           </div>
-          <Follow person={person} />
+          <Follow person={person} />{path==='/api/social/followers/'&&<RelationshipAction action="remove" person={person} done={()=>void list.mutate(d=>d&&{...d,results:d.results.filter(row=>row.id!==person.id)},false)}/>}
         </div>
       ))}
       {list.data && !list.items.length && <p>{empty}</p>}
@@ -166,7 +178,9 @@ function People({ path, empty, open }: Open & { path: string; empty: string }) {
   );
 }
 export function Friends({ open }: Open) {
-  const [tab, setTab] = useState<keyof typeof groups>('search');
+  const [tab, setTab] = useState<keyof typeof groups>('friends');
+ const {data}=usePrivacy();
+ const options={...groups};for(const key of Object.keys(groups) as (keyof typeof groups)[]){const total=data?.[`${key}_count`];if(total!=null) options[key]+=` · ${total}`;}
   const [raw, setRaw] = useState('');
   const [query, setQuery] = useState('');
   const text = raw.trim().replace(/^@/, '');
@@ -176,43 +190,13 @@ export function Friends({ open }: Open) {
   }, [text]);
   return (
     <section className="space-y-3">
-      <Tabs name="Друзья" active={tab} options={groups} select={setTab} />
-      {tab === 'requests' ? (
-        <Requests open={open} />
-      ) : tab === 'search' ? (
-        <>
-          <Input
-            type="search"
-            aria-label="Поиск людей"
-            placeholder="Публичное имя или никнейм"
-            value={raw}
-            onChange={(e) => setRaw(e.target.value)}
-          />
-          {text.length < 3 ? (
-            <p className={muted}>Введите не менее 3 символов.</p>
-          ) : query === text ? (
-            <People
-              key={text}
-              open={open}
-              path={`/api/social/users/?q=${encodeURIComponent(text)}`}
-              empty="Никого не нашли. Проверьте имя или никнейм."
-            />
-          ) : (
-            <p>Ищем…</p>
-          )}
-        </>
-      ) : (
-        <People
-          key={tab}
-          open={open}
-          path={`/api/social/${tab}/`}
-          empty={
-            tab === 'followers'
-              ? 'Пока нет подписчиков.'
-              : 'Вы пока ни на кого не подписаны.'
-          }
-        />
-      )}
-    </section>
-  );
-}
+<div className="flex justify-end"><Invite/></div><Input type="search" aria-label="Поиск людей" placeholder="Публичное имя или никнейм" value={raw} onChange={(e)=>setRaw(e.target.value)}/>
+ {text ? <>
+ <Button variant="ghost" onClick={()=>setRaw('')}>Закрыть поиск</Button>
+ {text.length < 3 ? <p className={muted}>Введите не менее 3 символов.</p>:query===text?<People key={text} open={open} path={`/api/social/users/?q=${encodeURIComponent(text)}`} empty="Никого не нашли. Проверьте имя или никнейм."/>:<p>Ищем…</p>}
+ </>:<>
+ <Tabs name="Друзья" active={tab} options={options} select={setTab}/>
+ {tab==='requests'?<Requests open={open}/>:<People key={tab} open={open} path={`/api/social/${tab}/`} empty={tab==='friends'?'Друзья — это взаимные подписки. Найдите человека по имени или пригласите его по ссылке.':tab==='followers'?'Пока нет подписчиков.':'Вы пока ни на кого не подписаны.'}/>}
+ </>}
+ </section>);
+}export function Blacklist(){const [show,setShow]=useState(false);const list=useList<Member>(show?'/api/social/blocked/':null);return <div className="space-y-2"><Button variant="secondary" aria-expanded={show} onClick={()=>setShow(!show)}>Чёрный список</Button>{show&&<>{list.items.map(person=><div key={person.id} className="flex flex-wrap gap-2 items-center justify-between"><strong>{person.display_name}</strong><RelationshipAction person={person} action="unblock" done={()=>setShow(true)}/></div>)}{list.data&&!list.items.length&&<p>Чёрный список пуст.</p>}{list.controls}</>}</div>}

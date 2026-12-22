@@ -1,5 +1,8 @@
+import {Publications} from './Publication';
+import {Invite} from './Invite';
 import { useEffect, useState } from 'react';
-import useSWR from 'swr';
+import useSWR,{useSWRConfig} from 'swr';
+import {Audience,Toggle} from './Visibility';
 import { useAuth } from '@/state/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -7,7 +10,7 @@ import { Modal } from '@/components/ui/Modal';
 import { apiFetch } from '@/lib/api';
 import { SocialAvatar } from './SocialAvatar';
 import { count, muted } from './common';
-import { Follow } from './Friends';
+import { Follow,RelationshipAction,Blacklist } from './Friends';
 import type { Privacy, Profile } from './types';
 
 function AvatarEditor({
@@ -149,7 +152,7 @@ function Editor({
   saved: (value: Privacy) => void;
 }) {
   const { token } = useAuth();
-  const [form, setForm] = useState(initial);
+  const {mutate:refresh}=useSWRConfig();const [hideAll,setHideAll]=useState(false);const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -172,10 +175,11 @@ function Editor({
           display_name: form.display_name.trim(),
           nickname: form.nickname || null,
           follow_policy: form.follow_policy,
-          workout_visibility: form.workout_visibility,
+          workout_visibility: hideAll || form.workout_visibility!==initial.workout_visibility?form.workout_visibility:undefined,
+ auto_publish:form.auto_publish,show_weights:form.show_weights,show_tonnage:form.show_tonnage,notify_workouts:form.notify_workouts,
         }),
       });
-      saved(result);
+      if(hideAll)void refresh(k=>typeof k==='string'&&/^\/api\/social\/(publications|feed|workouts)\//.test(k),undefined,{revalidate:true});setHideAll(false);saved(result);
       setForm(result);
       setDone(true);
     } catch (e) {
@@ -209,21 +213,15 @@ function Editor({
       <p className={badNick ? 'text-sm text-red-500' : muted}>
         Необязательно. От 3 до 30 символов: латинские буквы, цифры и _.
       </p>
-      <fieldset>
-        <legend className="font-semibold">Кто видит мои тренировки</legend>
-        {(['nobody', 'followers'] as const).map((value) => (
-          <label key={value} className="flex min-h-11 items-center gap-2">
-            <input
-              type="radio"
-              name="visibility"
-              checked={form.workout_visibility === value}
-              onChange={() => edit({ workout_visibility: value })}
-            />
-            {value === 'nobody' ? 'Только я' : 'Подписчики'}
-          </label>
-        ))}
-      </fieldset>
-      <fieldset>
+<Audience value={form.workout_visibility} friends={initial.friends_count} change={v=>{setHideAll(v==='nobody');edit(v==='nobody'?{workout_visibility:v,auto_publish:false}:{workout_visibility:v})}}/>
+ {form.workout_visibility==='nobody'&&initial.workout_visibility==='nobody'&&<Toggle label="Скрыть все публикации" checked={hideAll} change={v=>{setHideAll(v);edit({auto_publish:false})}}/>}
+ {hideAll?<p role="alert">Сохранение скроет все публикации, включая архив. Обратно их можно открыть только вручную.</p>:<p className={muted}>Новые настройки не публикуют прошлые тренировки.</p>}
+ <Toggle label="Автопубликация" checked={form.auto_publish} disabled={form.workout_visibility==='nobody'} change={auto_publish=>edit({auto_publish})}/>
+ <p className={muted}>Только после полного выполнения. Досрочные тренировки можно опубликовать вручную.</p>
+ <Toggle label="Вес в подходах" checked={form.show_weights} change={show_weights=>edit({show_weights})}/>
+ <Toggle label="Тоннаж" checked={form.show_tonnage} change={show_tonnage=>edit({show_tonnage})}/>
+ <Toggle label="Уведомления о тренировках друзей" checked={form.notify_workouts} change={notify_workouts=>edit({notify_workouts})}/>
+       <fieldset>
         <legend className="font-semibold">Новые подписки</legend>
         {(['approval', 'open'] as const).map((value) => (
           <label key={value} className="flex min-h-11 items-center gap-2">
@@ -303,8 +301,9 @@ export function ProfileDialog({ id, close }: { id: number; close: () => void }) 
               )}
               <h3 className="text-lg font-semibold">{person.display_name}</h3>
               {person.nickname && <p className={muted}>@{person.nickname}</p>}
-              {!own && <Follow person={person} />}
+              {own?<><Invite/><Blacklist/></>:<><Follow person={person} /><RelationshipAction action="block" person={person} done={close}/></>}
             </div>
+            {own&&<Publications/>}
             {stats ? (
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800">
                 <span>

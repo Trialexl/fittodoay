@@ -112,6 +112,9 @@ import kotlin.math.roundToInt
         if (planLoaded && !model.changingWorkoutStatus && widgetAvailable(model.plan, model.date, model.workoutSaving)) item("widget-card", "widget") {
             WorkoutWidgetCard(model)
         }
+        if (planLoaded && !model.changingWorkoutStatus) item("publication-share:${model.date}", "publication") {
+            PublicationShareCard(model)
+        }
     }
     info?.let { ExerciseInfo(it, model) { info = null } }
     if (calendar) WorkoutCalendar(model) { calendar = false }

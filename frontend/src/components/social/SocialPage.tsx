@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { inviteId } from "@/components/social/inviteId";
+import { useRef, useState } from 'react';
 import { useAuth } from '@/state/AuthContext';
 import { FeedCard, WorkoutDialog, useFeed } from './Feed';
 import { Header } from './Header';
@@ -13,12 +14,13 @@ export function SocialPage() {
 }
 function Community() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'feed' | 'friends'>('feed');
+  const [tab, setTab] = useState<'feed' | 'friends'>('friends');
   const feed = useFeed();
+ const start=useRef<number|null>(null);
   const [workout, setWorkout] = useState<number | null>(null);
-  const [profile, setProfile] = useState<number | null>(null);
+  const [profile, setProfile] = useState<number | null>(()=>typeof window==='undefined'?null:inviteId(new URLSearchParams(location.search)));
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-4 [overflow-wrap:anywhere]">
+    <main className="mx-auto w-full min-w-0 max-w-3xl space-y-4 pb-8 [overflow-wrap:anywhere]">
       <Header open={setProfile} workout={setWorkout} />
       <Tabs
         name="Разделы сообщества"
@@ -29,7 +31,8 @@ function Community() {
       {tab === 'friends' ? (
         <Friends open={setProfile} />
       ) : (
-        <section aria-label="Лента тренировок" className="grid gap-4">
+        <section aria-label="Лента тренировок" className="grid gap-4 pb-8" onTouchStart={e=>{start.current=window.scrollY<=0 && e.touches.length===1 ? e.touches[0].clientY:null}} onTouchEnd={e=>{if(start.current!==null && e.changedTouches[0]?.clientY-start.current>70 && !feed.isValidating)void feed.mutate();start.current=null;}}>
+ {feed.data && feed.isValidating && <p role="status">Обновляем ленту…</p>}
           {feed.data && !feed.items.length && (
             <div className={card + ' space-y-3 text-center'}>
               <h2 className="text-lg font-semibold">В ленте пока нет тренировок</h2>

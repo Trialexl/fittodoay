@@ -230,6 +230,7 @@ internal suspend fun submitFeedback(text: String, send: suspend (String) -> Unit
     var playlist by remember { mutableStateOf(false) }
     Page {
         ScreenHeading("", "Настройки")
+        SocialBlacklist(model)
         SettingsSection("Оформление", "Тема, акцентный цвет и сводка мышц") { AppearanceControls(model) }
         SettingsSection("Ваш профиль", "Цель, параметры и расписание") {
             Choices("Цель", goal, goals) { goal = it }; Choices("Пол", gender, genders) { gender = it }; Choices("Опыт", level, levels) { level = it }

@@ -1,4 +1,5 @@
 "use client";
+import { Publication } from "@/components/social/Publication";
 
 import { usePlaylistReveal } from "@/hooks/usePlaylistReveal";
 import { useTheme } from "@/state/ThemeContext";
@@ -3733,6 +3734,9 @@ export const Checklist = ({
               {workoutWidgetLoading ? "Загрузка…" : "Открыть виджет"}
             </Button>
           </div>
+          {plan && ["completed","completed_early"].includes(plan.status ?? "") && plan.date === headerDate && auth.user && auth.token && !pendingCount && !isOfflineSyncing && !offlineSyncError && !changingStatus && (
+            <Publication key={`${auth.user.id}:${plan.date}`} date={plan.date} />
+          )}
           {finishedEarly && onChangeStatus && (
             <Button type="button" className="mt-3 w-full" variant="secondary" disabled={blocked}
               loading={changingStatus} onClick={() => void changeStatus()}>

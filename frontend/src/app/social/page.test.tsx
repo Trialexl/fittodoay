@@ -20,3 +20,6 @@ it("redirects anonymous visitors to the landing page", async () => {
   render(<SocialRoute />);
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/"));
 });
+it('keeps only a numeric invitation through sign-in',()=>{
+ history.replaceState(null,'','/social?invite=2&next=evil');mocks.auth={user:null,loading:false};render(<SocialRoute/>);history.replaceState(null,'','/');expect(mocks.replace).toHaveBeenCalledWith('/?invite=2');
+});

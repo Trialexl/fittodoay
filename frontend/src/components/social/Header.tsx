@@ -3,7 +3,7 @@ import { useAuth } from '@/state/AuthContext';
 import { apiFetch } from '@/lib/api';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
-import { useList, dateLabel, muted } from './common';
+import { count,useList, dateLabel, muted } from './common';
 import { SocialAvatar } from './SocialAvatar';
 import type { Notice } from './types';
 export function Header({
@@ -123,9 +123,9 @@ export function Header({
                 avatarUrl={n.actor.avatar_url}
               />
             )}
-            <span className="flex-1">
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <strong className="block">{n.actor?.display_name}</strong>
-              <span className={n.is_read ? '' : 'font-semibold'}>{n.message}</span>
+              <span className={n.is_read ? '' : 'font-semibold'}>{n.kind==='like' && n.count>1?count(n.count,'отметка','отметки','отметок')+' «Нравится»':n.message}</span>
               <span className={'block ' + muted}>{dateLabel(n.created_at)}</span>
             </span>
             {!n.is_read && (

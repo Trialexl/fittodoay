@@ -1,4 +1,5 @@
 "use client";
+import { inviteId } from "@/components/social/inviteId";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -23,6 +24,8 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
   const [statusText, setStatusText] = useState("Введите email и пароль");
   const [submitting, setSubmitting] = useState(false);
   const bootstrapStarted = useRef(false);
+  const invited=inviteId(searchParams);
+  const destination=invited?`/social?invite=${invited}`:"/workout";
   const requestedReturnTo = searchParams.get("return_to");
   const safeReturnTo =
     requestedReturnTo?.startsWith("/oauth/consent/?request=") &&
@@ -46,7 +49,7 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
       window.location.assign(safeReturnTo);
       return;
     }
-    router.push("/workout");
+    router.push(destination);
   };
 
   const submit = async (event: FormEvent) => {
@@ -91,9 +94,9 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
 
   useEffect(() => {
     if (!loading && user && !safeReturnTo) {
-      router.replace("/workout");
+      router.replace(destination);
     }
-  }, [loading, user, router, safeReturnTo]);
+  }, [loading, user, router, safeReturnTo,destination]);
 
   useEffect(() => {
     if (loading || !user || !safeReturnTo || bootstrapStarted.current) return;

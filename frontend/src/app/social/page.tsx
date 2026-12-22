@@ -1,4 +1,5 @@
 "use client";
+import { inviteId } from "@/components/social/inviteId";
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,7 @@ export default function SocialRoute() {
   const { user, loading } = useAuth();
 
   useEffect(() => {
-    if (!loading && !user) router.replace("/");
+    if (!loading && !user) {const id=inviteId(new URLSearchParams(location.search));router.replace(id?`/?invite=${id}`:"/");}
   }, [loading, router, user]);
 
   if (!user) return null;

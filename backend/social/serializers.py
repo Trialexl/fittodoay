@@ -6,7 +6,7 @@ from django.urls import reverse
 from rest_framework import serializers
 
 from accounts.models import User, UserProfile
-from .models import Follow, SocialNotification, WorkoutComment
+from .models import Follow, Publication, SocialNotification, WorkoutComment
 
 
 def display_name(user: User) -> str:
@@ -95,11 +95,26 @@ class NotificationSerializer(serializers.ModelSerializer):
     workout_day_id = serializers.IntegerField(read_only=True)
     comment_id = serializers.IntegerField(read_only=True)
 
+    count = serializers.SerializerMethodField()
     message = serializers.SerializerMethodField()
+
+    def get_count(self, obj):
+        if obj.kind != "like":
+            return 1
+        return self._count(obj)
+
+    def _count(self, obj):
+        request = self.context["request"]
+        from .services import blocked_ids
+        return SocialNotification.objects.filter(
+            recipient=request.user, kind="like", workout_day_id=obj.workout_day_id
+        ).exclude(actor_id__in=blocked_ids(request.user)).count()
 
     def get_message(self, obj):
         kind = SocialNotification.Kind
         return {
+            kind.WORKOUT: "Друг поделился тренировкой",
+            kind.FRIEND: "Теперь вы друзья",
             kind.FOLLOW: "Новая подписка или заявка на подписку",
             kind.REQUEST_ACCEPTED: "Ваша заявка на подписку принята",
             kind.LIKE: "Ваша тренировка понравилась спортсмену",
@@ -115,7 +130,8 @@ class NotificationSerializer(serializers.ModelSerializer):
             "kind",
             "workout_day_id",
             "comment_id",
-            "is_read",
+            "count",
+        "is_read",
             "created_at",
         ]
 
@@ -123,7 +139,17 @@ class NotificationSerializer(serializers.ModelSerializer):
 class PrivacySerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ["workout_visibility", "follow_policy", "display_name", "nickname"]
+        fields = ["workout_visibility", "follow_policy", "display_name", "nickname", "auto_publish", "show_weights", "show_tonnage", "notify_workouts"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        incoming = Follow.objects.filter(following_id=instance.user_id)
+        followers = incoming.filter(status=Follow.Status.ACCEPTED)
+        following = Follow.objects.filter(follower_id=instance.user_id, status=Follow.Status.ACCEPTED)
+        data.update(followers_count=followers.count(), following_count=following.count(),
+                    requests_count=incoming.filter(status=Follow.Status.PENDING).count(),
+                    friends_count=followers.filter(follower_id__in=following.values("following_id")).count())
+        return data
 
     nickname = serializers.RegexField(
         r"\A[A-Za-z0-9_]{3,30}\Z", required=False, allow_blank=True, allow_null=True
@@ -146,6 +172,11 @@ class PrivacySerializer(serializers.ModelSerializer):
         return value
 
     def update(self, instance, validated_data):
+        visibility = validated_data.get("workout_visibility", instance.workout_visibility)
+        if visibility == UserProfile.WorkoutVisibility.NOBODY:
+            validated_data["auto_publish"] = False
+            if "workout_visibility" in validated_data:
+                Publication.objects.filter(workout_day__user_id=instance.user_id).update(published=False)
         for field, value in validated_data.items():
             setattr(instance, field, value)
         try:
@@ -160,3 +191,9 @@ class PrivacySerializer(serializers.ModelSerializer):
 
 class AvatarUploadSerializer(serializers.Serializer):
     avatar = serializers.ImageField()
+
+class PublicationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Publication
+        fields = ["audience", "caption", "show_weights", "show_tonnage", "comments_enabled"]
+        extra_kwargs = {"audience": {"required": True}}

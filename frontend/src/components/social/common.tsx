@@ -4,8 +4,9 @@ import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/state/AuthContext';
 import { SocialAvatar } from './SocialAvatar';
-import type { SocialOwner } from './types';
+import type { SocialOwner,Privacy } from './types';
 
+export function usePrivacy(){const {token}=useAuth();return useSWR<Privacy>('/api/social/privacy/',(url:string)=>apiFetch(url,{token}))}
 export const card =
   'rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900';
 export const muted = 'text-sm text-slate-500 dark:text-slate-400';

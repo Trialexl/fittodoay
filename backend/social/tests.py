@@ -13,7 +13,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserProfile
 from programs.models import DayTemplate, ProgramFolder, TemplateExercise
-from social.models import Follow, SocialNotification, WorkoutComment, WorkoutLike
+from social.models import Publication, Follow, SocialNotification, WorkoutComment, WorkoutLike
 from workouts.models import Exercise_DB, WorkoutDay, WorkoutSetLog
 
 User = get_user_model()
@@ -275,6 +275,7 @@ def test_profile_stats_visibility_and_counts():
         follower=follower, following=owner, status=Follow.Status.ACCEPTED
     )
     workout = make_workout(owner)
+    Publication.objects.create(workout_day=workout, published=True, audience="followers", show_tonnage=True)
     WorkoutLike.objects.create(user=follower, workout_day=workout)
 
     visible = client_for(follower).get(f"/api/social/profile/{owner.id}/")
@@ -308,6 +309,7 @@ def test_feed_and_workout_detail_only_show_completed_visible_followed_workouts()
         follower=viewer, following=hidden_owner, status=Follow.Status.ACCEPTED
     )
     visible = make_workout(owner)
+    Publication.objects.create(workout_day=visible, published=True, audience="followers", show_tonnage=True)
     hidden = make_workout(hidden_owner)
     make_workout(owner, date.today() - timedelta(days=1), WorkoutDay.Status.PENDING)
 
@@ -329,8 +331,7 @@ def test_feed_and_workout_detail_only_show_completed_visible_followed_workouts()
         client_for(viewer).get(f"/api/social/workouts/{hidden.id}/").status_code == 404
     )
 
-    owner.profile.workout_visibility = UserProfile.WorkoutVisibility.NOBODY
-    owner.profile.save()
+    client_for(owner).patch("/api/social/privacy/", {"workout_visibility":"nobody"})
     assert (
         client_for(viewer).get(f"/api/social/workouts/{visible.id}/").status_code == 404
     )
@@ -362,6 +363,7 @@ def test_like_comment_delete_permissions_and_notifications_preserve_on_privacy_c
         follower=follower, following=owner, status=Follow.Status.ACCEPTED
     )
     workout = make_workout(owner)
+    Publication.objects.create(workout_day=workout, published=True, audience="followers")
     client = client_for(follower)
 
     liked = client.post(f"/api/social/workouts/{workout.id}/like/")
@@ -410,8 +412,7 @@ def test_like_comment_delete_permissions_and_notifications_preserve_on_privacy_c
     comment2 = client.post(
         f"/api/social/workouts/{workout.id}/comments/", {"text": "Saved"}, format="json"
     )
-    owner.profile.workout_visibility = UserProfile.WorkoutVisibility.NOBODY
-    owner.profile.save()
+    client_for(owner).patch("/api/social/privacy/", {"workout_visibility":"nobody"})
     assert WorkoutComment.objects.filter(id=comment2.data["id"]).exists()
 
 
@@ -479,6 +480,8 @@ def test_avatar_authenticated_file_response_delete_and_privacy_settings(
         "follow_policy": "approval",
         "display_name": "",
         "nickname": None,
+        "friends_count": 0, "followers_count": 0, "following_count": 0, "requests_count": 0,
+        "auto_publish": False, "show_weights": False, "show_tonnage": False, "notify_workouts": False,
     }
     profile = client.get("/api/profile/")
     assert profile.data["workout_visibility"] == "followers"

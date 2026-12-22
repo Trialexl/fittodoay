@@ -221,6 +221,10 @@ def test_social_shares_actual_totals_not_reason(partial):
     Follow.objects.create(
         follower=viewer, following=owner, status=Follow.Status.ACCEPTED
     )
+    from social.models import Publication
+    Publication.objects.create(
+        workout_day=day, audience="followers", published=True, show_tonnage=True
+    )
     client.post(FINISH, {"date": day.date, "reason": "pain"})
     follower = client_for(viewer)
     detail = follower.get(f"/api/social/workouts/{day.id}/")

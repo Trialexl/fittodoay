@@ -1,6 +1,12 @@
 from django.urls import path
 
 from .views import (
+    BlockView,
+    BlockedView,
+    PublicationsView,
+    PublicationView,
+    FriendsView,
+    RemoveFollowerView,
     AvatarDetailView,
     AvatarView,
     CommentDeleteView,
@@ -24,6 +30,12 @@ from .views import (
 app_name = "social"
 
 urlpatterns = [
+    path("users/<int:user_id>/block/", BlockView.as_view(), name="block"),
+    path("blocked/", BlockedView.as_view(), name="blocked"),
+    path("publications/", PublicationsView.as_view(), name="publications"),
+    path("publications/<str:day_date>/", PublicationView.as_view(), name="publication"),
+    path("friends/", FriendsView.as_view(), name="friends"),
+    path("followers/<int:user_id>/", RemoveFollowerView.as_view(), name="remove-follower"),
     path("profile/<int:user_id>/", ProfileDetailView.as_view(), name="profile-detail"),
     path("users/", UserSearchView.as_view(), name="user-search"),
     path("users/<int:user_id>/follow/", FollowView.as_view(), name="follow"),

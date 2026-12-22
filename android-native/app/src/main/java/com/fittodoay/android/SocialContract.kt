@@ -21,7 +21,8 @@ data class SocialFeedItem(
     val programName: String,
     val dayName: String,
     val muscles: List<String>,
-    val setCount: Int,
+    val setCount: Int, val showTonnage: Boolean = true, val caption: String = "", val audience: String = "followers",
+    val published: Boolean = true, val durationMinutes: Int? = null,
     val exerciseCount: Int?,
     val completion: Int?,
     val tonnage: Double,
@@ -84,6 +85,11 @@ fun parseSocialFeed(value: Any): List<SocialFeedItem> = value.rows().map { row -
         exerciseCount = row.optInt("exercise_count", -1).takeIf { it >= 0 },
         completion = row.optInt("completion_percent", -1).takeIf { it in 0..100 },
         tonnage = row.optDouble("tonnage", 0.0),
+        showTonnage = if (row.has("tonnage")) !row.isNull("tonnage") else true,
+        caption = row.text("caption"),
+        audience = row.text("audience", "followers"),
+        published = row.optBoolean("published", true),
+        durationMinutes = row.text("duration_minutes").toIntOrNull()?.takeIf { it >= 0 },
         liked = row.optBoolean("liked_by_me"),
         likeCount = row.optInt("like_count"),
         commentCount = row.optInt("comment_count"),
@@ -141,12 +147,19 @@ fun parseSocialNotifications(value: Any): SocialNotifications {
 
 fun validNickname(value: String) = value.isEmpty() || value.matches(Regex("[A-Za-z0-9_]{3,30}"))
 
-fun socialPrivacyPayload(visibility: String, policy: String = "approval", name: String = "", nickname: String = ""): JSONObject {
-    require(visibility in setOf("nobody", "followers"))
+fun socialPrivacyPayload(visibility: String, policy: String = "approval", name: String = "", nickname: String = "",
+    autoPublish: Boolean = false, weights: Boolean = false, tonnage: Boolean = false,
+    notify: Boolean = false, previous: String? = null): JSONObject {
+    require(visibility in setOf("nobody", "friends", "followers"))
     require(policy in setOf("open", "approval"))
     require(validNickname(nickname.trim()) && '@' !in name)
     return obj("workout_visibility" to visibility, "follow_policy" to policy,
-        "display_name" to name.trim(), "nickname" to nickname.trim().ifEmpty { null })
+        "display_name" to name.trim(), "nickname" to nickname.trim().ifEmpty { null },
+        "auto_publish" to (visibility != "nobody" && autoPublish), "show_weights" to weights,
+        "show_tonnage" to tonnage, "notify_workouts" to notify).apply {
+        // An explicit switch to private hides the archive. A name edit must not.
+        if (previous == visibility) remove("workout_visibility")
+    }
 }
 
 fun socialAccountId(profile: JSONObject) = profile.optInt("user_id", profile.optJSONObject("user")?.optInt("id") ?: 0).takeIf { it > 0 }
@@ -197,7 +210,11 @@ fun socialDestination(note: JSONObject): String? {
     val actor = note.optJSONObject("actor")?.optInt("id") ?: 0
     return when {
         id > 0 -> "workout:$id"
+        note.text("kind") == "follow" -> "requests"
         note.text("kind") == "follow_request" -> "requests"
+        note.text("kind") == "request_accepted" -> "notifications"
+        note.text("kind") == "friend" -> "profile:$actor"
+        note.text("kind") in setOf("like", "workout", "comments") && id > 0 -> "workout:$id"
         actor > 0 -> "profile:$actor"
         else -> null
     }
@@ -216,4 +233,18 @@ fun validateSocialAvatar(filename: String, mime: String?, bytes: Long): String {
         else -> null
     }
     return requireNotNull(normalized) { "Выберите JPG, PNG или WebP" }
+}
+
+enum class ConnectionAction(val label: String) {
+    Remove("Удалить из подписчиков"), Block("Заблокировать"), Unblock("Разблокировать")
+}
+
+internal suspend fun Api.changeConnection(row: JSONObject, action: ConnectionAction) {
+    val id = socialUserId(row)
+    require(id > 0)
+    when (action) {
+        ConnectionAction.Remove -> call("/api/social/followers/$id/", "DELETE")
+        ConnectionAction.Block -> call("/api/social/users/$id/block/", "POST")
+        ConnectionAction.Unblock -> call("/api/social/users/$id/block/", "DELETE")
+    }
 }

@@ -85,6 +85,7 @@ class UserProfile(models.Model):
         ADVANCED = "advanced", "Продвинутый"
 
     class WorkoutVisibility(models.TextChoices):
+        FRIENDS = "friends", "Друзья"
         FOLLOWERS = "followers", "Подписчики"
         NOBODY = "nobody", "Никто"
 
@@ -107,6 +108,10 @@ class UserProfile(models.Model):
     display_name = models.CharField(max_length=100, blank=True, default="")
     nickname = models.CharField(max_length=30, blank=True, null=True)
     avatar = models.ImageField(upload_to=avatar_upload_to, blank=True, null=True)
+    auto_publish = models.BooleanField(default=False)
+    show_weights = models.BooleanField(default=False)
+    show_tonnage = models.BooleanField(default=False)
+    notify_workouts = models.BooleanField(default=False)
     workout_visibility = models.CharField(
         max_length=16,
         choices=WorkoutVisibility.choices,

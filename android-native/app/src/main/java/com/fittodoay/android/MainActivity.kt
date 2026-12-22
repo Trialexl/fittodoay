@@ -42,11 +42,35 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     val model: AppModel by lazy(LazyThreadSafetyMode.NONE) { androidx.lifecycle.ViewModelProvider(this)[AppModel::class.java] }
+    private var invite by mutableStateOf<Int?>(null)
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        invite = invitedAccount(intent.dataString)
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("invite", invite ?: 0)
+        super.onSaveInstanceState(outState)
+    }
     override fun onStop() { model.flushDrafts(); super.onStop() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { FitApp(model) }
+        invite = if (savedInstanceState == null) invitedAccount(intent.dataString)
+            else savedInstanceState.getInt("invite").takeIf { it > 0 }
+        setContent {
+            FitApp(model)
+            LaunchedEffect(invite, model.token, model.socialBusy("friend")) {
+                val id = invite ?: return@LaunchedEffect
+                if (model.token.isNotEmpty() && !model.socialBusy("friend")) {
+                    invite = null
+                    model.closeSocialWorkout()
+                    model.closeSocialFriend()
+                    model.navigate(Screen.Social)
+                    model.openSocialFriend(id)
+                }
+            }
+        }
     }
 }
 
@@ -172,6 +196,7 @@ class MainActivity : ComponentActivity() {
         }
         }
         }
+        PublicationSheet(model)
         if (syncInfo) AlertDialog(containerColor = popupSurfaceColor(), onDismissRequest = { syncInfo = false }, title = { Text("Синхронизация") },
             text = { Text(model.workoutSync.error ?: if (model.pendingCount > 0) "Результаты сохранены на устройстве. Ожидает отправки: ${model.pendingCount}." else "Показаны данные с устройства. После подключения обновите экран, чтобы получить изменения сервера.") },
             confirmButton = { TextButton(onClick = { model.retryWorkoutSync(); model.refresh(); syncInfo = false }) { Text("Повторить") } },

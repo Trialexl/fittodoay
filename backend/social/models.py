@@ -13,6 +13,7 @@ class Follow(models.Model):
         PENDING = "pending", "Pending"
         ACCEPTED = "accepted", "Accepted"
 
+    legacy_access = models.BooleanField(default=False)
     follower = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -87,6 +88,8 @@ class WorkoutComment(models.Model):
 
 class SocialNotification(models.Model):
     class Kind(models.TextChoices):
+        WORKOUT = "workout", "Новая тренировка"
+        FRIEND = "friend", "Новый друг"
         FOLLOW = "follow", "Follow"
         REQUEST_ACCEPTED = "request_accepted", "Request accepted"
         LIKE = "like", "Like"
@@ -124,3 +127,23 @@ class SocialNotification(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+class Publication(models.Model):
+    workout_day = models.OneToOneField(WorkoutDay, related_name="publication", on_delete=models.CASCADE)
+    audience = models.CharField(max_length=16, default="friends", choices=[("friends", "Друзья"), ("followers", "Подписчики"), ("nobody", "Никто")])
+    legacy = models.BooleanField(default=False)
+    published = models.BooleanField(default=False)
+    caption = models.CharField(max_length=1000, blank=True)
+    show_weights = models.BooleanField(default=False)
+    show_tonnage = models.BooleanField(default=False)
+    comments_enabled = models.BooleanField(default=True)
+
+class Block(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocks")
+    target = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="blocked_by")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "target"], name="unique_block_pair"),
+            models.CheckConstraint(condition=~Q(owner=F("target")), name="no_self_block"),
+        ]

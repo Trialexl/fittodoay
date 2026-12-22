@@ -14,7 +14,9 @@ export type FeedItem = {
   exercise_count: number;
   completion_percent: number;
   set_count: number;
-  tonnage: number;
+  tonnage: number | null;
+ caption:string;show_weights:boolean;show_tonnage:boolean;audience:Privacy["workout_visibility"];published:boolean;
+ duration_minutes:number|null;comments_enabled:boolean;
   muscles: string[];
   like_count: number;
   comment_count: number;
@@ -52,9 +54,9 @@ export type Profile = Member & {
     following_count: number;
     likes_received: number;
   };
-  workout_visibility: 'nobody' | 'followers';
+  workout_visibility: 'nobody' | 'friends' | 'followers';
 };
-export type Privacy = {
+export type Privacy = {auto_publish:boolean;show_weights:boolean;show_tonnage:boolean;notify_workouts:boolean;friends_count:number;followers_count:number;following_count:number;requests_count:number;
   display_name: string;
   nickname: string | null;
   workout_visibility: Profile['workout_visibility'];
@@ -63,7 +65,7 @@ export type Privacy = {
 export type Notice = {
   id: number;
   actor: Member | null;
-  kind: string;
+  kind: string; count:number;
   message: string;
   created_at: string;
   workout_day_id: number | null;

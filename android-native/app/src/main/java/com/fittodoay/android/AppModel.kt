@@ -177,6 +177,10 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var socialProfile by mutableStateOf(JSONObject()); private set
     var socialPrivacy by mutableStateOf(JSONObject()); private set
     var socialWorkout by mutableStateOf<JSONObject?>(null); private set
+    var publicationPreview by mutableStateOf<JSONObject?>(null); private set
+    var publicationDate by mutableStateOf(""); private set
+    var publicationLoading by mutableStateOf(false); private set
+    var publicationRevision = 0L
     val socialDrafts = mutableStateMapOf<Int, String>()
     private var socialRevision = 0L
     private var searchRevision = 0L
@@ -328,6 +332,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         searchJob?.cancel(); socialSearching = false; socialQuery = ""; searchRevision++; socialRevision++
         socialPages.clear(); socialDrafts.clear(); socialFriend = null; socialUnreadCount = 0
         socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; avatarRevision = 0
+        publicationPreview = null; publicationDate = ""
         profile = JSONObject(); preferences = JSONObject(); tracks = emptyList(); reviews = emptyList()
         days = emptyList(); weights = emptyList(); exerciseStats = emptyList(); trends = JSONObject()
         restUntil = 0; executionUntil = 0; executionDone = null; audio.accountChanged()
@@ -449,15 +454,19 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
 
     fun loadSocialList(key: String, more: Boolean = false) = run("social-page-$key") {
         requireSocialOnline()
+        val revision = socialRevision
         val before = socialPages[key]
         val path = if (more) before?.next ?: return@run else when (key) {
-            "followers", "following", "follow-requests", "feed", "notifications" -> "/api/social/$key/"
+            "friends", "blocked", "followers", "following", "follow-requests", "feed", "notifications", "publications" -> "/api/social/$key/"
             else -> return@run
         }
         val result = socialGet(path)
-        if (socialPages[key] !== before) return@run
+        if (revision != socialRevision || socialPages[key] !== before) return@run
         socialPages[key] = socialPage(path, result, if (more) before?.rows.orEmpty() else emptyList())
-        if (key == "notifications") socialUnreadCount = result.optInt("unread_count")
+        if (key == "notifications") {
+            socialUnreadCount = result.optInt("unread_count")
+            socialPages[key] = socialPages[key]!!.let { it.copy(rows = socialNotes(it.rows)) }
+        }
     }
 
     private fun updateSocialRows(key: String, transform: (List<JSONObject>) -> List<JSONObject>) {
@@ -470,6 +479,24 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         if (id > 0) socialFriend = socialGet("/api/social/profile/$id/")
     }
     fun closeSocialFriend() { socialFriend = null }
+
+    fun changeConnection(user: JSONObject, action: ConnectionAction) = run("social-connection") {
+        requireSocialOnline()
+        require(socialUserId(user) != socialProfile.optInt("id"))
+        api.changeConnection(user, action)
+        socialRevision++
+        closeSocialFriend()
+        closeSocialWorkout()
+        searchJob?.cancel(); searchRevision++; socialSearching = false
+        socialPages.clear()
+        socialUnreadCount = 0
+        if (screen == Screen.Social) {
+            refresh()
+            if (socialQuery.isNotBlank()) searchSocialPeople(socialQuery)
+            for (key in listOf("friends", "followers", "following", "follow-requests")) loadSocialList(key)
+        }
+        if (action == ConnectionAction.Unblock) loadSocialList("blocked")
+    }
 
     fun setSocialFollow(user: JSONObject, follow: Boolean) = run("social-follow-${socialUserId(user)}") {
         requireSocialOnline()
@@ -504,6 +531,8 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     }
 
     private suspend fun refreshSocialStats() {
+        loadSocialList("friends")
+        socialPrivacy = socialGet("/api/social/privacy/")
         val id = socialProfile.optInt("id")
         if (id > 0) {
             val fresh = socialGet("/api/social/profile/$id/")
@@ -515,20 +544,25 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         requireSocialOnline()
         api.call("/api/social/follow-requests/$requestId/${if (accept) "accept" else "reject"}/", "POST")
         updateSocialRows("follow-requests") { rows -> rows.filterNot { it.optInt("id") == requestId } }
+        socialRevision++
         if (accept) {
             loadSocialList("followers")
-            refreshSocialStats()
+            loadSocialList("feed")
         }
+        refreshSocialStats()
     }
 
     fun openSocialWorkout(id: Int) = run("social-detail") {
         requireSocialOnline()
+        val revision = socialRevision
         val path = "/api/social/workouts/$id/"
         coroutineScope {
             val workout = async { socialGet(path) }
             val comments = async { socialGet(path + "comments/") }
             val detail = workout.await()
-            socialPages["comments"] = socialPage(path + "comments/", comments.await())
+            val page = socialPage(path + "comments/", comments.await())
+            if (revision != socialRevision) return@coroutineScope
+            socialPages["comments"] = page
             socialWorkout = detail
             updateSocialRows("feed") { rows -> rows.map { if (it.optInt("id") == id) detail else it } }
         }
@@ -565,6 +599,59 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         api.call("/api/social/comments/$commentId/", "DELETE")
         if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { rows -> rows.filterNot { it.optInt("id") == commentId } }
         changeCommentCount(workoutId, -1)
+    }
+    fun editSocialComment(commentId: Int, text: String, workoutId: Int) = run("social-comment-$commentId") {
+        requireSocialOnline(); require(text.isNotBlank()) { "Введите комментарий" }
+        require(socialList("comments").rows.any { it.optInt("id") == commentId && it.optJSONObject("user")?.optInt("id") == socialProfile.optInt("id") })
+        val updated = api.call("/api/social/comments/$commentId/", "PATCH", obj("text" to text.trim())) as JSONObject
+        if (socialWorkout?.optInt("id") == workoutId) updateSocialRows("comments") { rows -> rows.map { if (it.optInt("id") == commentId) updated else it } }
+    }
+    fun openPublication(date: String) {
+        if (publicationLoading || date.isEmpty()) return
+        val revision = ++publicationRevision
+        publicationDate = date; publicationPreview = null; publicationLoading = true; error = null
+        viewModelScope.launch {
+            try {
+                requireSocialOnline()
+                val preview = socialGet(publicationPath(date))
+                if (revision == publicationRevision && publicationDate == date) publicationPreview = preview
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (revision == publicationRevision) error = e.message ?: "Не удалось открыть публикацию"
+            } finally { if (revision == publicationRevision) publicationLoading = false }
+        }
+    }
+    fun closePublication() { publicationRevision++; publicationPreview = null; publicationDate = ""; publicationLoading = false }
+
+    fun savePublication(date: String, payload: JSONObject) = run("publication") {
+        requireSocialOnline()
+        if (date != publicationDate) return@run
+        val result = api.call(publicationPath(date), "PUT", payload) as JSONObject
+        if (date != publicationDate) return@run
+        publicationPreview = result
+        socialPages.remove("publications")
+        if (plan.text("date") == date && plan.text("status") in finishedStatuses)
+            plan = applyPublication(plan, result)
+        updateSocialRows("feed") { rows ->
+            rows.map { row -> if (row.text("date") == date && row.optJSONObject("owner")?.optInt("id") == socialProfile.optInt("id")) applyPublication(row, result) else row }
+        }
+        notice = if (result.optBoolean("published")) "Тренировка опубликована" else "Публикация скрыта"
+    }
+    fun hidePublication(date: String) = run("publication") {
+        requireSocialOnline()
+        val result = obj("audience" to "nobody", "caption" to "", "show_weights" to false,
+            "show_tonnage" to false, "comments_enabled" to true)
+        api.call(publicationPath(date), "DELETE")
+        if (publicationDate == date) closePublication()
+        socialPages.remove("publications")
+        if (plan.text("date") == date) plan = applyPublication(plan, result)
+        updateSocialRows("feed") { rows -> rows.filterNot { it.text("date") == date && it.optJSONObject("owner")?.optInt("id") == socialProfile.optInt("id") } }
+        notice = "Публикация скрыта"
+    }
+    fun refreshMyPublications() = run("social-page-publications") {
+        requireSocialOnline()
+        val result = socialGet("/api/social/publications/")
+        socialPages["publications"] = socialPage("/api/social/publications/", result)
     }
     fun markSocialNotificationsRead() = run("social-notifications") {
         requireSocialOnline()
@@ -663,7 +750,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                     if (applies() && revision == socialRevision) socialPages["feed"] = socialPage("/api/social/feed/", firstPage)
                     val alerts = notes.await()
                     if (applies() && revision == socialRevision) {
-                        socialPages["notifications"] = socialPage("/api/social/notifications/", alerts)
+                        socialPages["notifications"] = socialPage("/api/social/notifications/", alerts).let { it.copy(rows = socialNotes(it.rows)) }
                         socialUnreadCount = parseSocialNotifications(alerts).unreadCount
                     }
                     val privacy = settings.await()
@@ -788,6 +875,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         run("workout-status") {
             require(isOnline()) { "Для изменения статуса подключитесь к интернету." }
             closeWorkoutWidget()
+            publicationPreview = null
             val snapshot = try {
                 repo.changeStatus(selected, revision, expected.getInt("id"), resume, reason)
             } catch (e: Exception) {
@@ -795,6 +883,10 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                 return@run
             }
             if (account == token && date == selected && repo.revision(selected) == snapshot.revision) {
+                if (snapshot.plan.text("status") in finishedStatuses) {
+                    publicationRevision++; publicationPreview = null
+                    socialPages.remove("publications")
+                }
                 plan = snapshot.plan
                 recommendations = emptyList()
                 usingLocalData = false

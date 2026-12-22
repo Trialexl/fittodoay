@@ -12,6 +12,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, model_validator
 
 from workouts.models import WorkoutDay, WorkoutSetLog
+from workouts.services import update_workout_status
 from workouts.serializers import WorkoutSetLogSerializer
 from programs.models import TemplateExercise
 
@@ -568,4 +569,5 @@ def _upsert_workout_set(
             "actual_time": actual_time,
         },
     )
+    update_workout_status(day)
     return WorkoutSetLogSerializer(log).data

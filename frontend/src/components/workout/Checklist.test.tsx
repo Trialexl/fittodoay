@@ -4,10 +4,10 @@ import { SWRConfig } from "swr";
 import WorkoutPage from "@/app/workout/page";
 import { Checklist, type WorkoutPlan } from "./Checklist";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), pending: [] as WorkoutPlan["logs"], refresh: vi.fn(), resolveReadback: null as null | (() => void) }));
+const mocks = vi.hoisted(() => ({ design:"v2", api: vi.fn(), pending: [] as WorkoutPlan["logs"], refresh: vi.fn(), resolveReadback: null as null | (() => void) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams("date=2026-11-06") }));
 vi.mock("@/state/AuthContext", () => ({ useAuth: () => ({ token: "test", user: { id: 1 } }) }));
-vi.mock("@/state/ThemeContext", () => ({ useTheme: () => ({ designVersion: "v2", muscleSummaryView: "chips" }) }));
+vi.mock("@/state/ThemeContext", () => ({ useTheme: () => ({ designVersion: mocks.design, muscleSummaryView: "chips" }) }));
 vi.mock("@/lib/api", async (original) => ({ ...await original<typeof import("@/lib/api")>(), apiFetch: mocks.api }));
 vi.mock("@/lib/workoutAudio", () => ({ getSharedWorkoutAudio: () => null }));
 vi.mock("@/hooks/useOfflineWorkoutQueue", () => ({ useOfflineWorkoutQueue: () => ({
@@ -28,6 +28,7 @@ const plan: WorkoutPlan = {
 };
 
 beforeEach(() => {
+  mocks.design="v2";
   mocks.pending = [];
   localStorage.clear();
   HTMLElement.prototype.scrollTo = vi.fn();
@@ -274,4 +275,21 @@ it("renders policy numbers and removes confirmation after a successful write whi
   expect(screen.getByText("Статус: применено")).toBeTruthy();
   await waitFor(() => expect(mocks.resolveReadback).not.toBeNull());
   await act(async () => { mocks.resolveReadback?.(); });
+});
+const publicationPath=`/api/social/publications/${plan.date}/`;
+function publicationApi(){const normal=mocks.api.getMockImplementation()!;
+ const day={id:1,date:plan.date,owner:{id:1,display_name:'Оля'},day_name:'Жим',audience:'nobody',published:false,caption:'',show_weights:false,show_tonnage:false,comments_enabled:true,tonnage:408,muscles:[],completion_percent:67,exercise_count:1,set_count:1,sets:[{id:1,exercise_name:'Жим лёжа',actual_weight:34,actual_reps:12,set_index:1}]};
+ mocks.api.mockImplementation(async(p,o)=>{if(p===publicationPath){if(o.method==='PUT')Object.assign(day,JSON.parse(o.body),{published:true});return {...day};}if(p==='/api/social/privacy/')return {friends_count:0,workout_visibility:'nobody'};return normal(p,o)});}
+it.each(['v1','v2'])('shares only confirmed past workout with redacted preview %s',async design=>{
+ mocks.design=design;publicationApi();await showWorkout(design==='v1'?early:{...partial,set_logs:plan.logs,status:'completed'});
+ fireEvent.click(await screen.findByText('Поделиться'));await screen.findByText(/У вас пока нет друзей/);
+ const preview=screen.getByLabelText('Предпросмотр публикации');expect(preview.textContent).toContain('12 повт.');expect(preview.textContent).not.toContain('кг');expect(preview.textContent).not.toContain('Не хватило времени');
+ fireEvent.click(screen.getByLabelText('Вес в подходах'));expect(preview.textContent).toContain('34 кг');expect(preview.textContent).not.toContain('408');fireEvent.click(screen.getByLabelText('Разрешить комментарии'));fireEvent.change(screen.getByLabelText('Подпись'),{target:{value:'Готово'}});expect(preview.textContent).toContain('Готово');expect(mocks.api.mock.calls.some(([,o])=>o?.method==='PUT')).toBe(false);
+ fireEvent.click(screen.getByText('Опубликовать'));await screen.findByText('Опубликовано · Друзья');const write=mocks.api.mock.calls.find(([p,o])=>p===publicationPath&&o.method==='PUT');expect(JSON.parse(write![1].body)).toEqual({audience:'friends',caption:'Готово',show_weights:true,show_tonnage:false,comments_enabled:false});
+});
+it('hides a published workout without sharing on resume',async()=>{
+ publicationApi();const normal=mocks.api.getMockImplementation()!;mocks.api.mockImplementation(async(p,o)=>p===publicationPath?o.method==='DELETE'?undefined:{...await normal(p,o),published:true,audience:'followers'}:normal(p,o));await showWorkout(early);await screen.findByText('Опубликовано · Подписчики');fireEvent.click(screen.getByText('Скрыть'));await screen.findByText('Поделиться');expect(mocks.api).toHaveBeenCalledWith(publicationPath,expect.objectContaining({method:'DELETE'}));fireEvent.click(screen.getByText('Возобновить тренировку'));await screen.findByText(finishLabel);expect(screen.queryByText('Поделиться')).toBeNull();
+});
+it('does not publish a completed set list while workout is still pending',async()=>{
+ publicationApi();const normal=mocks.api.getMockImplementation()!;mocks.api.mockImplementation(async(p,o)=>{if(p===publicationPath)throw new Error('must not request publication for pending workout');return normal(p,o)});await showWorkout({...partial,set_logs:plan.logs,status:'pending'});expect(screen.queryByText('Поделиться')).toBeNull();expect(screen.queryByText(/Проверить публикацию/)).toBeNull();
 });

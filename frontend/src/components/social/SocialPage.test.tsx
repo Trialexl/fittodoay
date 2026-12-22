@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,12 +29,14 @@ const feedItem = {
   liked_by_me: false,
 };
 
-function renderSocial() {
-  return render(
+function renderSocial(tab: 'feed' | 'friends' | null = 'feed') {
+  const result = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <SocialPage />
     </SWRConfig>,
   );
+  if (tab === 'feed') fireEvent.click(screen.getByRole('tab', { name: 'Лента' }));
+  return result;
 }
 
 beforeEach(() => {
@@ -105,6 +107,8 @@ beforeEach(() => {
         return Promise.resolve({ avatar_url: '/new-avatar.jpg' });
       if (path === '/api/social/avatar/' && options?.method === 'DELETE')
         return Promise.resolve({ avatar_url: null });
+      if(path==='/api/social/friends/')return Promise.resolve({results:[]});
+ if (path === '/api/social/publications/') throw new Error('publications requested by default');
       if (path === '/api/social/followers/')
         return Promise.resolve({
           results: [{ id: 5, display_name: 'Лена', avatar_url: null }],
@@ -455,4 +459,54 @@ describe('SocialPage feed', () => {
       screen.getByRole('button', { name: 'Убрать отметку Нравится' }).textContent,
     ).toContain('4');
   });
+});
+it('shows caption, known duration and no private tonnage after pulling to refresh',async()=>{
+ const normal=api.getMockImplementation()!;let calls=0;
+ api.mockImplementation((p,o)=>p==='/api/social/feed/'?Promise.resolve({results:[{...feedItem,caption:`День ${++calls}`,duration_minutes:45,tonnage:null}]}):normal(p,o));
+ renderSocial();await screen.findByText('День 1');screen.getByText('45 мин');expect(screen.queryByText(/кг/)).toBeNull();
+ const feed=screen.getByLabelText('Лента тренировок');
+ fireEvent.touchStart(feed,{touches:[{clientY:100}]});fireEvent.touchEnd(feed,{changedTouches:[{clientY:200}]});await screen.findByText('День 2');
+});
+it('opens mutual friends first without needing the feed tab',async()=>{
+ const normal=api.getMockImplementation()!;
+ api.mockImplementation((p,o)=>p==='/api/social/friends/'?Promise.resolve({results:[{id:8,display_name:'Оля',is_following:true,follows_me:true}]}):normal(p,o));
+ renderSocial(null);expect(await screen.findByText('Оля')).toBeTruthy();expect(screen.queryByLabelText('Лента тренировок')).toBeNull();expect(api).toHaveBeenCalledWith('/api/social/friends/',expect.anything());
+});
+it('edits own comment in place without changing count',async()=>{
+ const normal=api.getMockImplementation()!;
+ api.mockImplementation((p,o)=>p==='/api/social/comments/9/' && o.method==='PATCH'?Promise.resolve({id:9,user:{id:1,display_name:'Маша'},text:JSON.parse(o.body).text,created_at:'2026-12-11'}):normal(p,o));
+ renderSocial();fireEvent.click(await screen.findByText('Подробнее'));fireEvent.click(await screen.findByText('Изменить'));
+ fireEvent.change(screen.getByLabelText('Изменить комментарий'),{target:{value:'Отлично'}});fireEvent.click(screen.getByText('Сохранить комментарий'));await screen.findByText('Отлично');expect(screen.queryByText('Сильно!')).toBeNull();screen.getByText('Комментарии 1');
+});
+it('keeps comments readable but removes composer when closed',async()=>{
+ const normal=api.getMockImplementation()!;api.mockImplementation(async(p,o)=>p==='/api/social/workouts/41/'?{...await normal(p,o),comments_enabled:false}:normal(p,o));
+ renderSocial();fireEvent.click(await screen.findByText('Подробнее'));await screen.findByText('Сильно!');expect(screen.queryByLabelText('Новый комментарий')).toBeNull();expect(screen.queryByText('Изменить')).toBeNull();screen.getByText('Комментарии отключены');
+});
+it('shows grouped likes and opens the linked workout',async()=>{
+ const normal=api.getMockImplementation()!;api.mockImplementation(async(p,o)=>{const d=await normal(p,o);if(p==='/api/social/notifications/')d.results[0].count=6;return d});renderSocial();fireEvent.click(await screen.findByLabelText('Уведомления (2)'));fireEvent.click(await screen.findByText('6 отметок «Нравится»'));await screen.findByText('Присед');
+});
+it('lists mutual friends first with counts while keeping search visible',async()=>{
+ const normal=api.getMockImplementation()!;api.mockImplementation(async(p,o)=>p==='/api/social/friends/'?{results:[{id:8,display_name:'Оля',is_following:true,follows_me:true}]}:p==='/api/social/privacy/'?{...await normal(p,o),friends_count:1,requests_count:2}:normal(p,o));renderSocial();fireEvent.click(screen.getByText('Друзья'));await screen.findByText('Оля');screen.getByRole('searchbox');screen.getByText('Взаимные · 1');screen.getByText('Заявки · 2');
+});
+it('removes a follower only after confirmation',async()=>{
+ const normal=api.getMockImplementation()!;api.mockImplementation(async(p,o)=>p==='/api/social/followers/5/'&&o.method==='DELETE'?undefined:normal(p,o));renderSocial();fireEvent.click(screen.getByText('Друзья'));fireEvent.click(screen.getByText('Подписчики'));fireEvent.click(await screen.findByText('Удалить из подписчиков'));expect(api.mock.calls.some(([,o])=>o.method==='DELETE')).toBe(false);fireEvent.click(screen.getByText('Подтвердить'));await screen.findByText('Пока нет подписчиков.');
+});
+it('blocks via profile then unblocks in settings without following',async()=>{
+ let blocked=false;const normal=api.getMockImplementation()!;api.mockImplementation(async(p,o)=>{if(p==='/api/social/users/2/block/'){blocked=o.method==='POST';return;}if(p==='/api/social/blocked/')return {results:blocked?[feedItem.owner]:[]};return normal(p,o)});renderSocial();fireEvent.click(await screen.findByLabelText('Профиль: Анна'));fireEvent.click(await screen.findByText('Заблокировать'));fireEvent.click(screen.getByText('Подтвердить'));await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(blocked).toBe(true);fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Чёрный список'));fireEvent.click(await screen.findByText('Разблокировать'));fireEvent.click(screen.getByText('Подтвердить'));await screen.findByText('Чёрный список пуст.');expect(blocked).toBe(false);expect(api.mock.calls.some(([p])=>p.endsWith('/follow/'))).toBe(false);
+});
+it('shares a local QR and copies the same HTTPS invite from friends and profile',async()=>{
+ const writeText=vi.fn();Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});renderSocial();fireEvent.click(screen.getByText('Друзья'));fireEvent.click(screen.getByText('Пригласить'));expect(screen.getByLabelText('QR-код приглашения').tagName).toBe('svg');fireEvent.click(screen.getByText('Скопировать ссылку'));expect(writeText).toHaveBeenCalledWith(`https://${location.host}/social?invite=1`);fireEvent.click(screen.getByLabelText('Закрыть'));fireEvent.click(screen.getByLabelText('Мой профиль'));await screen.findByText('12 тренировок');expect(screen.getAllByText('Пригласить')).toHaveLength(2);
+});
+it('opens an invited profile without following automatically',async()=>{
+ history.replaceState(null,'','/social?invite=2');renderSocial();history.replaceState(null,'','/');await screen.findByText('@anna');expect(api.mock.calls.every(([,o])=>!o.method)).toBe(true);
+});
+it('saves opt-in defaults then explicitly hides the archive and turns off auto',async()=>{
+ renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByLabelText('Друзья'));for(const name of ['Автопубликация','Вес в подходах','Тоннаж','Уведомления о тренировках друзей'])fireEvent.click(screen.getByLabelText(name));fireEvent.click(screen.getByText('Сохранить профиль'));await screen.findByText('Изменения сохранены');
+ const writes=()=>api.mock.calls.filter(([,o])=>o.method==='PATCH').map(([,o])=>JSON.parse(o.body));expect(writes()[0]).toMatchObject({workout_visibility:'friends',auto_publish:true,show_tonnage:true,show_weights:true,notify_workouts:true});fireEvent.click(screen.getByLabelText('Только я'));screen.getByText(/включая архив/);fireEvent.click(screen.getByText('Сохранить профиль'));await screen.findByText('Изменения сохранены');expect(writes()[1]).toMatchObject({workout_visibility:'nobody',auto_publish:false});
+});
+it('edits then hides from my publications with fresh day details',async()=>{
+ const normal=api.getMockImplementation()!;const item={...feedItem,owner:{id:1,display_name:'Маша'},published:true,audience:'followers',caption:'Вчера',comments_enabled:true};const path='/api/social/publications/2026-12-11/';api.mockImplementation(async(p,o)=>{if(p==='/api/social/publications/')return {results:item.published?[{...item}]:[]};if(p===path){if(o.method==='DELETE'){item.published=false;return;}if(o.method==='PUT')Object.assign(item,JSON.parse(o.body));return {...item,sets:[]}}return normal(p,o)});renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Мои публикации'));await screen.findByText('Опубликовано · Подписчики');fireEvent.click(screen.getByText('Изменить'));fireEvent.change(await screen.findByLabelText('Подпись'),{target:{value:'Новая подпись'}});fireEvent.click(screen.getByText('Сохранить публикацию'));await waitFor(()=>expect(screen.queryByLabelText('Подпись')).toBeNull());await screen.findByText('Новая подпись');fireEvent.click(screen.getByText('Скрыть'));await screen.findByText('Публикаций пока нет.');expect(item.published).toBe(false);
+});
+it('saves a publication to only me and converts it to unpublished',async()=>{
+ let sent;const normal=api.getMockImplementation()!;const path='/api/social/publications/2026-12-11/';api.mockImplementation(async(p,o)=>{if(p==='/api/social/publications/')return {results:[{...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:sent?.audience!=='nobody',audience:sent?.audience??'friends'}]};if(p===path){if(o.method==='PUT'){sent=JSON.parse(o.body);return {...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:false,sets:[]}}return {...feedItem,owner:{id:1,display_name:'Маша'},published:true,audience:'friends',sets:[]}}return normal(p,o)});renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Мои публикации'));fireEvent.click(await screen.findByText('Изменить'));await screen.findByLabelText('Подпись');fireEvent.click(within(screen.getByRole('dialog',{name:'Изменить публикацию'})).getByLabelText('Только я'));fireEvent.click(screen.getByText('Сохранить публикацию'));await screen.findByText('Поделиться');expect(sent.audience).toBe('nobody');
 });
