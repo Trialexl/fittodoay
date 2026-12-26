@@ -198,7 +198,8 @@ class Api(private val baseUrl: String = BuildConfig.SERVER_URL,
             .header("Accept", "application/json").apply {
                 accountToken.takeIf { it.isNotEmpty() }?.let { header("Authorization", "Token $it") }
             }.build()
-        val transport = transportOverride ?: if (body is MultipartBody || (method == "POST" && path.startsWith("/api/llm-agent/"))) longClient else client
+        val transport = transportOverride ?: if (body is MultipartBody || (method == "POST" && (path.startsWith("/api/llm-agent/") ||
+            path.startsWith("/api/programs/presets/") && path.endsWith("/preview/")))) longClient else client
         val response = suspendCancellableCoroutine<Response> { continuation ->
             val call = transport.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }

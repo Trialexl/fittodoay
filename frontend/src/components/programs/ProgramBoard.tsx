@@ -19,6 +19,7 @@ import {
   buildExerciseReference,
 } from "@/components/exercises/exerciseInfo";
 import { useTheme } from "@/state/ThemeContext";
+import { PresetLibrary } from "./PresetLibrary";
 import { ProgramNavigator } from "./ProgramNavigator";
 import { SortableExerciseList } from "./SortableExerciseList";
 import { DayActivitySwitch } from "@/components/programs/DayActivitySwitch";
@@ -140,6 +141,7 @@ type TemplateExerciseDetail = {
 };
 
 type ProgramBoardProps = {
+  start?: string | null;
   initialFocus?: {
     folderId?: number;
     templateId?: number;
@@ -490,11 +492,12 @@ export function AssistantChat() {
   );
 }
 
-export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
+export const ProgramBoard = ({ initialFocus, start }: ProgramBoardProps = {}) => {
   const router = useRouter();
   const { token } = useAuth();
   const { designVersion } = useTheme();
   const modern = designVersion === "v2";
+  const [library, setLibrary] = useState(start === "presets");
   const [selectedFolderId, setSelectedFolderId] = useState<number | undefined>(initialFocus?.folderId);
   const {
     data: folders,
@@ -505,7 +508,7 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
   );
   const [expandedFolders, setExpandedFolders] = useState<Record<number, boolean>>({});
   const [expandedTemplates, setExpandedTemplates] = useState<Record<number, boolean>>({});
-  const [programModal, setProgramModal] = useState<ProgramModalState>(null);
+  const [programModal, setProgramModal] = useState<ProgramModalState>(start === "manual" ? { mode: "create" } : null);
   const [templateModal, setTemplateModal] = useState<TemplateEditorState>(null);
   const [exerciseModal, setExerciseModal] = useState<TemplateExerciseModalState>(null);
   const [initialHandled, setInitialHandled] = useState(false);
@@ -567,10 +570,17 @@ export const ProgramBoard = ({ initialFocus }: ProgramBoardProps = {}) => {
   const visibleFolders = modern ? (selectedFolder ? [selectedFolder] : []) : folders;
 
   if (isLoading) return <p className="text-sm text-slate-500">Загружаем программы…</p>;
+  if (library && token) return <PresetLibrary key={token} token={token} folders={folders}
+    close={() => setLibrary(false)} onCopy={(id) => {
+      setSelectedFolderId(id);
+      setExpandedFolders((prev) => ({ ...prev, [id]: true }));
+      void refreshFolders();
+    }} />;
 
   return (
     <div className={clsx("space-y-6", modern && "modern-program-board")}>
       <div className="program-toolbar flex flex-wrap justify-end gap-3">
+        <Button onClick={() => setLibrary(true)}>Готовые программы</Button>
         <Button onClick={() => router.push("/assistant/program")}>Создать с помощником</Button>
         <Button onClick={() => setProgramModal({ mode: "create" })}>Новая программа</Button>
       </div>

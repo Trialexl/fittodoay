@@ -58,7 +58,7 @@ const steps: Step[] = [
 
 export const OnboardingWizard = () => {
   const router = useRouter();
-  const { register } = useAuth();
+  const { register, user } = useAuth();
   const [step, setStep] = useState(0);
   const [payload, setPayload] = useState<Record<string, any>>({
     email: "",
@@ -94,7 +94,7 @@ export const OnboardingWizard = () => {
     try {
       setLoading(true);
       await register(payload);
-      router.push("/programs");
+      // AuthContext switches to quick start after successful registration.
     } catch (error) {
       console.error(error);
     } finally {
@@ -102,6 +102,39 @@ export const OnboardingWizard = () => {
     }
   };
 
+  if (user)
+    return (
+      <section className="mx-auto max-w-xl space-y-3 text-text">
+        <div
+          className="flex min-h-52 flex-col justify-end rounded-3xl bg-cover bg-center p-6 text-white"
+          style={{ backgroundImage: "linear-gradient(transparent,#070a13ed),url(/preset-2.jpg)" }}
+        >
+          <span className="text-sm">Быстрый старт</span>
+          <h1 className="text-3xl font-bold">С чего начнём?</h1>
+          <p>Выберите программу и настройте её под себя.</p>
+        </div>
+        {[
+          ["Готовые программы", "Без заполнения с нуля", "/programs?start=presets"],
+          ["Составить с AI", "По целям и оборудованию", "/assistant/program"],
+          ["Создать самостоятельно", "Свои дни и упражнения", "/programs?start=manual"],
+        ].map(([title, hint, path], index) => (
+          <button
+            key={path}
+            className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left ${index ? "border-border bg-surface" : "border-primary bg-primary/10"}`}
+            onClick={() => router.push(path)}
+          >
+            <span>
+              <strong>{title}</strong>
+              <small className="block text-text-muted">{hint}</small>
+            </span>
+            ›
+          </button>
+        ))}
+        <Button variant="ghost" onClick={() => router.push("/workout")}>
+          Перейти к тренировке
+        </Button>
+      </section>
+    );
   const currentStep = steps[step];
 
   return (

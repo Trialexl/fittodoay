@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 from exercises.models import CustomExercise
 from workouts.models import Exercise_DB
@@ -123,4 +123,48 @@ class TemplateExercise(TimestampedModel):
         return f"{self.template.name} → {ref}"
 
 
-# Create your models here.
+class ProgramPreset(models.Model):
+    slug = models.SlugField(unique=True)
+    version = models.PositiveIntegerField(default=1, editable=False)
+    published = models.BooleanField(default=False)
+    content = models.JSONField()
+
+    def as_dict(self):
+        return {**self.content, "slug": self.slug, "version": self.version}
+
+    def clean(self):
+        from .preset_schema import Content
+
+        try:
+            content = Content.model_validate(self.content)
+            if self.published:
+                content.check_catalog()
+        except ValueError as exc:
+            raise ValidationError({"content": str(exc)}) from exc
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        if self.pk:
+            previous = type(self).objects.select_for_update().get(pk=self.pk)
+            self.version = previous.version + 1
+            if kwargs.get("update_fields"):
+                kwargs["update_fields"] = {*kwargs["update_fields"], "version"}
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.slug} v{self.version}"
+
+
+class PresetCopy(TimestampedModel):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    result = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "request_id"], name="unique_preset_copy"
+            )
+        ]

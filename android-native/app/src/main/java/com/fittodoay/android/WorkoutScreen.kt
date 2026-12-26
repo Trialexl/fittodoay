@@ -75,6 +75,7 @@ import kotlin.math.roundToInt
         }
         if (planLoaded && model.plan.array("folders").isEmpty() && !model.busy && !model.refreshing) item("empty-day", "empty") { Panel("День без тренировок") {
             Text("На эту дату нет активных тренировок. Выберите другую дату или настройте расписание программы.")
+            if (model.folders.isEmpty()) Action("Быстрый старт · Готовые программы", !model.copyingPreset, model::openPresets)
             Action("К программам") { model.navigate(Screen.Programs) }
         }
         }

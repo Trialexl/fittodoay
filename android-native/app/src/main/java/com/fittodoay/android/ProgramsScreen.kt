@@ -28,6 +28,10 @@ import java.time.LocalDate
     var deletePath by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<JSONObject?>(null) }
     var chat by remember { mutableStateOf(false) }
+    if (model.presetsOpen) {
+        PresetScreen(model) { model.presetsOpen = false }
+        return
+    }
     if (catalogOpen) {
         ExerciseCatalogScreen(model) { catalogOpen = false }
         return
@@ -43,7 +47,10 @@ import java.time.LocalDate
     }
     val selectedId = selectedFolder.takeIf { id -> model.folders.any { it.optInt("id") == id } } ?: model.folders.firstOrNull()?.optInt("id")
     Page {
-        ScreenHeading("Программы и шаблоны", "Мои программы", "Выбирайте программу, настраивайте дни и упражнения.")
+        if (model.folders.isEmpty() && !model.refreshing)
+            ScreenHeading("Быстрый старт", "С чего начнём?", "Выберите программу и настройте её под себя.")
+        else ScreenHeading("Программы и шаблоны", "Мои программы", "Выбирайте программу, настраивайте дни и упражнения.")
+        Action("Готовые программы", !model.copyingPreset, model::openPresets)
         val programActions: @Composable (Modifier) -> Unit = { itemModifier ->
             Button(onClick = { model.navigate(Screen.Assistant) }, modifier = itemModifier, enabled = !model.busy,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),

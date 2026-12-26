@@ -328,6 +328,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         load()
     }
     fun logout() {
+        presetsOpen = false
         discardSelection()
         closeWorkoutWidget()
         operationJobs.values.toList().forEach { it.cancel() }; operationJobs.clear()
@@ -355,7 +356,17 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         days = emptyList(); weights = emptyList(); exerciseStats = emptyList(); trends = JSONObject()
         restUntil = 0; executionUntil = 0; executionDone = null; audio.accountChanged()
     }
-    fun navigate(to: Screen) { screen = to; refresh() }
+    var presetsOpen by mutableStateOf(false)
+    internal val copyingPreset get() = operations.containsKey("preset-copy")
+    internal fun presetsOnline() = isOnline()
+    fun openPresets() {
+        presetsOpen = true
+        if (screen != Screen.Programs) navigate(Screen.Programs)
+    }
+    fun navigate(to: Screen) {
+        if (to != Screen.Programs) presetsOpen = false
+        screen = to; refresh()
+    }
     fun refresh() {
         if (token.isEmpty()) return
         if (screen == Screen.Analytics) {

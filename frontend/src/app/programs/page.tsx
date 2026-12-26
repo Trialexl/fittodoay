@@ -38,6 +38,7 @@ const ProgramsPageContent = () => {
       </header>
       <ProgramSectionNav />
       <ProgramBoard
+        start={searchParams.get("start")}
         initialFocus={{
           folderId: Number.isFinite(folderId) ? folderId : undefined,
           templateId: Number.isFinite(templateId) ? templateId : undefined,

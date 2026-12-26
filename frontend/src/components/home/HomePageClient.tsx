@@ -24,6 +24,7 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
   const [statusText, setStatusText] = useState("Введите email и пароль");
   const [submitting, setSubmitting] = useState(false);
   const bootstrapStarted = useRef(false);
+  const registering = useRef(false);
   const invited=inviteId(searchParams);
   const destination=invited?`/social?invite=${invited}`:"/workout";
   const requestedReturnTo = searchParams.get("return_to");
@@ -49,7 +50,7 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
       window.location.assign(safeReturnTo);
       return;
     }
-    router.push(destination);
+    router.push(registering.current && !invited ? "/onboarding" : destination);
   };
 
   const submit = async (event: FormEvent) => {
@@ -68,6 +69,7 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
       if (err instanceof ApiError && (err.status === 400 || err.status === 404)) {
         try {
           setStatusText("Создаём аккаунт...");
+          registering.current = true;
           await register({
             email: form.email,
             password: form.password,
@@ -76,6 +78,7 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
           await finishAuthentication();
           return;
         } catch (registerError: unknown) {
+          registering.current = false;
           const message =
             registerError instanceof Error ? registerError.message : "Не удалось создать";
           setError(message);
@@ -93,7 +96,7 @@ export const HomePageClient = ({ greetingFontClassName }: Props) => {
   };
 
   useEffect(() => {
-    if (!loading && user && !safeReturnTo) {
+    if (!loading && user && !safeReturnTo && !registering.current) {
       router.replace(destination);
     }
   }, [loading, user, router, safeReturnTo,destination]);

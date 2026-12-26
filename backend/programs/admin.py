@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import DayTemplate, ProgramFolder, TemplateExercise
+from .models import DayTemplate, ProgramFolder, ProgramPreset, TemplateExercise
 
 
 class TemplateExerciseInline(admin.TabularInline):
@@ -23,4 +23,14 @@ class DayTemplateAdmin(admin.ModelAdmin):
     inlines = [TemplateExerciseInline]
 
 
-# Register your models here.
+@admin.register(ProgramPreset)
+class ProgramPresetAdmin(admin.ModelAdmin):
+    list_display = ("slug", "version", "published")
+    list_filter = ("published",)
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("slug", "version") if obj else ("version",)
+
+    def has_delete_permission(self, request, obj=None):
+        # Unpublish instead: deleting could let a slug restart at version 1.
+        return False

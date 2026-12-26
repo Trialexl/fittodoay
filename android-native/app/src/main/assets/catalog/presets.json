@@ -1,0 +1,2696 @@
+{
+  "results": [
+    {
+      "slug": "full-body",
+      "version": 1,
+      "title": "Full Body · Уверенный старт",
+      "description": "Освойте базовые жимы и тяги на трёх тренировках всего тела.",
+      "goal": "Всё тело",
+      "level": "Новичок",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 50,
+      "weeks": 6,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Leg_Press",
+              "name": "Жим ногами",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Держите колени в направлении носков."
+            },
+            {
+              "exercise_id": "Leverage_Chest_Press",
+              "name": "Жим на рычажном тренажере",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Сведите лопатки и не поднимайте плечи."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 20,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Squat",
+              "name": "Присед с гантелями",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Сохраняйте опору на всю стопу."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Bench_Press",
+              "name": "Жим гантелей лежа",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Leverage_Chest_Press",
+                  "name": "Жим на рычажном тренажере"
+                }
+              ],
+              "tip": "Опускайте вес медленно и симметрично."
+            },
+            {
+              "exercise_id": "Dumbbell_Squat",
+              "name": "Присед с гантелями",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Сохраняйте опору на всю стопу."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 20,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "first-gym",
+      "version": 1,
+      "title": "Первые шаги в зале",
+      "description": "Две спокойные тренировки для знакомства с залом и техникой движений.",
+      "goal": "Всё тело",
+      "level": "Новичок",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 40,
+      "weeks": 4,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Leg_Press",
+              "name": "Жим ногами",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Держите колени в направлении носков."
+            },
+            {
+              "exercise_id": "Leverage_Chest_Press",
+              "name": "Жим на рычажном тренажере",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Сведите лопатки и не поднимайте плечи."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 2,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 3,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Squat",
+              "name": "Присед с гантелями",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Сохраняйте опору на всю стопу."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Leverage_Chest_Press",
+              "name": "Жим на рычажном тренажере",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Сведите лопатки и не поднимайте плечи."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 2,
+              "reps": null,
+              "seconds": 20,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "home",
+      "version": 1,
+      "title": "Дома без инвентаря",
+      "description": "Чередуйте приседания, отжимания и упражнения для корпуса без отягощений.",
+      "goal": "Тонус",
+      "level": "Любой",
+      "place": "Дом",
+      "equipment": "Без инвентаря",
+      "minutes": 25,
+      "weeks": 4,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Bodyweight_Squat",
+              "name": "Приседания с собственным весом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Step-up_with_Knee_Raise",
+                  "name": "Подъем на степ с подъемом колена"
+                }
+              ],
+              "tip": "Двигайтесь в комфортной амплитуде с устойчивой опорой."
+            },
+            {
+              "exercise_id": "Incline_Push-Up",
+              "name": "Отжимания на наклонной поверхности",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Держите корпус прямым и используйте устойчивую опору."
+            },
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 20,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 2,
+              "reps": 12,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Bodyweight_Squat",
+              "name": "Приседания с собственным весом",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Step-up_with_Knee_Raise",
+                  "name": "Подъем на степ с подъемом колена"
+                }
+              ],
+              "tip": "Двигайтесь в комфортной амплитуде с устойчивой опорой."
+            },
+            {
+              "exercise_id": "Incline_Push-Up",
+              "name": "Отжимания на наклонной поверхности",
+              "sets": 2,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Держите корпус прямым и используйте устойчивую опору."
+            },
+            {
+              "exercise_id": "Superman",
+              "name": "Супермен",
+              "sets": 2,
+              "reps": null,
+              "seconds": 20,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Plank",
+                  "name": "Планка на предплечьях"
+                }
+              ],
+              "tip": "Удерживайте позу без чрезмерного прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Crunches",
+              "name": "Классические скручивания",
+              "sets": 2,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Reverse_Crunch",
+                  "name": "Обратные скручивания"
+                }
+              ],
+              "tip": "Не тяните голову руками, на усилии выдыхайте."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Bodyweight_Squat",
+              "name": "Приседания с собственным весом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Step-up_with_Knee_Raise",
+                  "name": "Подъем на степ с подъемом колена"
+                }
+              ],
+              "tip": "Двигайтесь в комфортной амплитуде с устойчивой опорой."
+            },
+            {
+              "exercise_id": "Incline_Push-Up",
+              "name": "Отжимания на наклонной поверхности",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Держите корпус прямым и используйте устойчивую опору."
+            },
+            {
+              "exercise_id": "Glute_Kickback",
+              "name": "Отведение ноги назад",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Следите за устойчивым положением таза."
+            },
+            {
+              "exercise_id": "Crunches",
+              "name": "Классические скручивания",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Reverse_Crunch",
+                  "name": "Обратные скручивания"
+                }
+              ],
+              "tip": "Не тяните голову руками, на усилии выдыхайте."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "dumbbells",
+      "version": 1,
+      "title": "Дома с гантелями",
+      "description": "Тренируйте всё тело с парой гантелей, чередуя жимы и тяги.",
+      "goal": "Сила",
+      "level": "Любой",
+      "place": "Дом",
+      "equipment": "Гантели",
+      "minutes": 35,
+      "weeks": 6,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Squat",
+              "name": "Присед с гантелями",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Plie_Dumbbell_Squat",
+                  "name": "Плие-присед с гантелью"
+                }
+              ],
+              "tip": "Следите за направлением коленей и не отрывайте пятки."
+            },
+            {
+              "exercise_id": "Dumbbell_Floor_Press",
+              "name": "Жим гантелей лежа на полу",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Не разводите локти широко, двигайтесь плавно."
+            },
+            {
+              "exercise_id": "Bent_Over_Two-Dumbbell_Row",
+              "name": "Тяга двух гантелей в наклоне",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Держите спину нейтрально и тяните вес к поясу."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 30,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Stiff-Legged_Dumbbell_Deadlift",
+              "name": "Становая на прямых ногах с гантелями",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Сохраняйте нейтральное положение спины."
+            },
+            {
+              "exercise_id": "Standing_Dumbbell_Press",
+              "name": "Жим гантелей стоя",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Standing_Palms-In_Dumbbell_Press",
+                  "name": "Жим гантелей ладонями внутрь стоя"
+                }
+              ],
+              "tip": "Не прогибайте поясницу при жиме."
+            },
+            {
+              "exercise_id": "Bent_Over_Two-Dumbbell_Row",
+              "name": "Тяга двух гантелей в наклоне",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Держите спину нейтрально и тяните вес к поясу."
+            },
+            {
+              "exercise_id": "Dumbbell_Bicep_Curl",
+              "name": "Сгибания гантелей стоя",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hammer_Curls",
+                  "name": "Сгибания молотком"
+                }
+              ],
+              "tip": "Прижмите локти к бокам, не раскачивайтесь."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Rear_Lunge",
+              "name": "Обратные выпады с гантелями",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Lunges",
+                  "name": "Выпады с гантелями"
+                }
+              ],
+              "tip": "Повторы указаны на каждую ногу. Сохраняйте равновесие."
+            },
+            {
+              "exercise_id": "Dumbbell_Floor_Press",
+              "name": "Жим гантелей лежа на полу",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Не разводите локти широко, двигайтесь плавно."
+            },
+            {
+              "exercise_id": "Bent_Over_Two-Dumbbell_Row",
+              "name": "Тяга двух гантелей в наклоне",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Держите спину нейтрально и тяните вес к поясу."
+            },
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "mass",
+      "version": 1,
+      "title": "Набор мышечной массы",
+      "description": "Распределите силовую работу на все группы мышц по трём дням.",
+      "goal": "Масса",
+      "level": "Средний",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 60,
+      "weeks": 8,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Squat",
+              "name": "Присед со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hack_Squat",
+                  "name": "Гакк-присед в тренажере"
+                }
+              ],
+              "tip": "Настройте страховочные упоры и сохраняйте опору на пятки."
+            },
+            {
+              "exercise_id": "Dumbbell_Bench_Press",
+              "name": "Жим гантелей лежа",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Leverage_Chest_Press",
+                  "name": "Жим на рычажном тренажере"
+                }
+              ],
+              "tip": "Опускайте вес медленно и симметрично."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Dumbbell_Bicep_Curl",
+              "name": "Сгибания гантелей стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hammer_Curls",
+                  "name": "Сгибания молотком"
+                }
+              ],
+              "tip": "Прижмите локти к бокам, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 30,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Stiff-Legged_Dumbbell_Deadlift",
+              "name": "Становая на прямых ногах с гантелями",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Сохраняйте нейтральное положение спины."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Standing_Dumbbell_Press",
+              "name": "Жим гантелей стоя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Standing_Palms-In_Dumbbell_Press",
+                  "name": "Жим гантелей ладонями внутрь стоя"
+                }
+              ],
+              "tip": "Не прогибайте поясницу при жиме."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Dumbbell_Bicep_Curl",
+              "name": "Сгибания гантелей стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hammer_Curls",
+                  "name": "Сгибания молотком"
+                }
+              ],
+              "tip": "Прижмите локти к бокам, не раскачивайтесь."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Leg_Press",
+              "name": "Жим ногами",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Держите колени в направлении носков."
+            },
+            {
+              "exercise_id": "Barbell_Bench_Press_-_Medium_Grip",
+              "name": "Жим штанги средней хваткой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Используйте страховку, опускайте вес подконтрольно."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Side_Lateral_Raise",
+              "name": "Махи гантелями стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Side_Lateral_Raise",
+                  "name": "Разведения гантелей сидя"
+                }
+              ],
+              "tip": "Не пожимайте плечами и не бросайте вес вниз."
+            },
+            {
+              "exercise_id": "Triceps_Pushdown",
+              "name": "Разгибания рук на верхнем блоке",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Triceps_Pushdown_-_Rope_Attachment",
+                  "name": "Разгибания трицепса с канатом"
+                }
+              ],
+              "tip": "Держите локти у корпуса."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "upper-lower",
+      "version": 1,
+      "title": "Верх / Низ",
+      "description": "Чередуйте две тренировки верха и две тренировки ног.",
+      "goal": "Масса",
+      "level": "Средний",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 55,
+      "weeks": 8,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Bench_Press",
+              "name": "Жим гантелей лежа",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Leverage_Chest_Press",
+                  "name": "Жим на рычажном тренажере"
+                }
+              ],
+              "tip": "Опускайте вес медленно и симметрично."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Side_Lateral_Raise",
+              "name": "Махи гантелями стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Side_Lateral_Raise",
+                  "name": "Разведения гантелей сидя"
+                }
+              ],
+              "tip": "Не пожимайте плечами и не бросайте вес вниз."
+            },
+            {
+              "exercise_id": "Triceps_Pushdown",
+              "name": "Разгибания рук на верхнем блоке",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Triceps_Pushdown_-_Rope_Attachment",
+                  "name": "Разгибания трицепса с канатом"
+                }
+              ],
+              "tip": "Держите локти у корпуса."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 1,
+          "exercises": [
+            {
+              "exercise_id": "Leg_Press",
+              "name": "Жим ногами",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Держите колени в направлении носков."
+            },
+            {
+              "exercise_id": "Romanian_Deadlift",
+              "name": "Румынская тяга со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Stiff-Legged_Dumbbell_Deadlift",
+                  "name": "Становая на прямых ногах с гантелями"
+                }
+              ],
+              "tip": "Отводите таз назад, удерживая вес близко к ногам."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Standing_Calf_Raises",
+              "name": "Подъемы на носки стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Calf_Raise",
+                  "name": "Подъемы на носки сидя"
+                }
+              ],
+              "tip": "Задержитесь наверху, опускайтесь без отскока."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 30,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 3,
+          "exercises": [
+            {
+              "exercise_id": "Standing_Dumbbell_Press",
+              "name": "Жим гантелей стоя",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Standing_Palms-In_Dumbbell_Press",
+                  "name": "Жим гантелей ладонями внутрь стоя"
+                }
+              ],
+              "tip": "Не прогибайте поясницу при жиме."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Leverage_Chest_Press",
+              "name": "Жим на рычажном тренажере",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Сведите лопатки и не поднимайте плечи."
+            },
+            {
+              "exercise_id": "Dumbbell_Bicep_Curl",
+              "name": "Сгибания гантелей стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hammer_Curls",
+                  "name": "Сгибания молотком"
+                }
+              ],
+              "tip": "Прижмите локти к бокам, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка D",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Squat",
+              "name": "Присед со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hack_Squat",
+                  "name": "Гакк-присед в тренажере"
+                }
+              ],
+              "tip": "Настройте страховочные упоры и сохраняйте опору на пятки."
+            },
+            {
+              "exercise_id": "Barbell_Glute_Bridge",
+              "name": "Ягодичный мост со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Вверху не переразгибайте поясницу."
+            },
+            {
+              "exercise_id": "Leg_Extensions",
+              "name": "Разгибания ног в тренажере",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Single-Leg_Leg_Extension",
+                  "name": "Разгибание ног поочередно"
+                }
+              ],
+              "tip": "Совместите колени с осью тренажёра."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Standing_Calf_Raises",
+              "name": "Подъемы на носки стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Calf_Raise",
+                  "name": "Подъемы на носки сидя"
+                }
+              ],
+              "tip": "Задержитесь наверху, опускайтесь без отскока."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "push-pull-legs",
+      "version": 1,
+      "title": "Push / Pull / Legs",
+      "description": "Разделите жимы, тяги и работу ног на отдельные дни.",
+      "goal": "Масса",
+      "level": "Средний",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 55,
+      "weeks": 8,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Bench_Press",
+              "name": "Жим гантелей лежа",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Leverage_Chest_Press",
+                  "name": "Жим на рычажном тренажере"
+                }
+              ],
+              "tip": "Опускайте вес медленно и симметрично."
+            },
+            {
+              "exercise_id": "Standing_Dumbbell_Press",
+              "name": "Жим гантелей стоя",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Standing_Palms-In_Dumbbell_Press",
+                  "name": "Жим гантелей ладонями внутрь стоя"
+                }
+              ],
+              "tip": "Не прогибайте поясницу при жиме."
+            },
+            {
+              "exercise_id": "Side_Lateral_Raise",
+              "name": "Махи гантелями стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Side_Lateral_Raise",
+                  "name": "Разведения гантелей сидя"
+                }
+              ],
+              "tip": "Не пожимайте плечами и не бросайте вес вниз."
+            },
+            {
+              "exercise_id": "Triceps_Pushdown",
+              "name": "Разгибания рук на верхнем блоке",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Triceps_Pushdown_-_Rope_Attachment",
+                  "name": "Разгибания трицепса с канатом"
+                }
+              ],
+              "tip": "Держите локти у корпуса."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Bent_Over_Two-Dumbbell_Row",
+              "name": "Тяга двух гантелей в наклоне",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Держите спину нейтрально и тяните вес к поясу."
+            },
+            {
+              "exercise_id": "Dumbbell_Bicep_Curl",
+              "name": "Сгибания гантелей стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hammer_Curls",
+                  "name": "Сгибания молотком"
+                }
+              ],
+              "tip": "Прижмите локти к бокам, не раскачивайтесь."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Squat",
+              "name": "Присед со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hack_Squat",
+                  "name": "Гакк-присед в тренажере"
+                }
+              ],
+              "tip": "Настройте страховочные упоры и сохраняйте опору на пятки."
+            },
+            {
+              "exercise_id": "Barbell_Glute_Bridge",
+              "name": "Ягодичный мост со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Вверху не переразгибайте поясницу."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Standing_Calf_Raises",
+              "name": "Подъемы на носки стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Calf_Raise",
+                  "name": "Подъемы на носки сидя"
+                }
+              ],
+              "tip": "Задержитесь наверху, опускайтесь без отскока."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "strength",
+      "version": 1,
+      "title": "Развитие силы",
+      "description": "Начинайте с основного движения, отдыхайте дольше между тяжёлыми подходами.",
+      "goal": "Сила",
+      "level": "Опытный",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 60,
+      "weeks": 6,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Squat",
+              "name": "Присед со штангой",
+              "sets": 4,
+              "reps": 5,
+              "seconds": null,
+              "rest": 180,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hack_Squat",
+                  "name": "Гакк-присед в тренажере"
+                }
+              ],
+              "tip": "Настройте страховочные упоры и сохраняйте опору на пятки."
+            },
+            {
+              "exercise_id": "Barbell_Bench_Press_-_Medium_Grip",
+              "name": "Жим штанги средней хваткой",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Используйте страховку, опускайте вес подконтрольно."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 30,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Deadlift",
+              "name": "Становая тяга со штангой",
+              "sets": 4,
+              "reps": 5,
+              "seconds": null,
+              "rest": 180,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Trap_Bar_Deadlift",
+                  "name": "Становая с трап-грифом"
+                }
+              ],
+              "tip": "Сначала создайте натяжение и вставайте без рывка."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Standing_Dumbbell_Press",
+              "name": "Жим гантелей стоя",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Standing_Palms-In_Dumbbell_Press",
+                  "name": "Жим гантелей ладонями внутрь стоя"
+                }
+              ],
+              "tip": "Не прогибайте поясницу при жиме."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Bench_Press_-_Medium_Grip",
+              "name": "Жим штанги средней хваткой",
+              "sets": 4,
+              "reps": 5,
+              "seconds": null,
+              "rest": 180,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Используйте страховку, опускайте вес подконтрольно."
+            },
+            {
+              "exercise_id": "Dumbbell_Squat",
+              "name": "Присед с гантелями",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Сохраняйте опору на всю стопу."
+            },
+            {
+              "exercise_id": "Romanian_Deadlift",
+              "name": "Румынская тяга со штангой",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Stiff-Legged_Dumbbell_Deadlift",
+                  "name": "Становая на прямых ногах с гантелями"
+                }
+              ],
+              "tip": "Отводите таз назад, удерживая вес близко к ногам."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "maintenance",
+      "version": 1,
+      "title": "Поддержание формы",
+      "description": "Две тренировки на всё тело для сохранения привычного ритма.",
+      "goal": "Тонус",
+      "level": "Любой",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 40,
+      "weeks": 6,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Leg_Press",
+              "name": "Жим ногами",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Держите колени в направлении носков."
+            },
+            {
+              "exercise_id": "Leverage_Chest_Press",
+              "name": "Жим на рычажном тренажере",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Bench_Press",
+                  "name": "Жим гантелей лежа"
+                }
+              ],
+              "tip": "Сведите лопатки и не поднимайте плечи."
+            },
+            {
+              "exercise_id": "Wide-Grip_Lat_Pulldown",
+              "name": "Тяга верхнего блока широким хватом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "V-Bar_Pulldown",
+                  "name": "Тяга верхнего блока V-рукоятью"
+                }
+              ],
+              "tip": "Тяните локти к корпусу без рывков."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 30,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 3,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Squat",
+              "name": "Присед с гантелями",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Сохраняйте опору на всю стопу."
+            },
+            {
+              "exercise_id": "Seated_Cable_Rows",
+              "name": "Тяга горизонтального блока сидя",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "One-Arm_Dumbbell_Row",
+                  "name": "Тяга гантели в наклоне одной рукой"
+                }
+              ],
+              "tip": "Ведите локти назад, не раскачивайтесь."
+            },
+            {
+              "exercise_id": "Dumbbell_Bench_Press",
+              "name": "Жим гантелей лежа",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Leverage_Chest_Press",
+                  "name": "Жим на рычажном тренажере"
+                }
+              ],
+              "tip": "Опускайте вес медленно и симметрично."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "short",
+      "version": 1,
+      "title": "До 30 минут",
+      "description": "Короткие занятия с собственным весом и небольшими паузами.",
+      "goal": "Тонус",
+      "level": "Любой",
+      "place": "Дом",
+      "equipment": "Без инвентаря",
+      "minutes": 25,
+      "weeks": 4,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Pushups",
+              "name": "Классические отжимания",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Incline_Push-Up",
+                  "name": "Отжимания на наклонной поверхности"
+                }
+              ],
+              "tip": "Держите тело на одной линии и не задерживайте дыхание."
+            },
+            {
+              "exercise_id": "Bodyweight_Squat",
+              "name": "Приседания с собственным весом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Step-up_with_Knee_Raise",
+                  "name": "Подъем на степ с подъемом колена"
+                }
+              ],
+              "tip": "Двигайтесь в комфортной амплитуде с устойчивой опорой."
+            },
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Superman",
+              "name": "Супермен",
+              "sets": 3,
+              "reps": null,
+              "seconds": 20,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Plank",
+                  "name": "Планка на предплечьях"
+                }
+              ],
+              "tip": "Удерживайте позу без чрезмерного прогиба в пояснице."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Bodyweight_Squat",
+              "name": "Приседания с собственным весом",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Step-up_with_Knee_Raise",
+                  "name": "Подъем на степ с подъемом колена"
+                }
+              ],
+              "tip": "Двигайтесь в комфортной амплитуде с устойчивой опорой."
+            },
+            {
+              "exercise_id": "Glute_Kickback",
+              "name": "Отведение ноги назад",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Следите за устойчивым положением таза."
+            },
+            {
+              "exercise_id": "Crunches",
+              "name": "Классические скручивания",
+              "sets": 3,
+              "reps": 10,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Reverse_Crunch",
+                  "name": "Обратные скручивания"
+                }
+              ],
+              "tip": "Не тяните голову руками, на усилии выдыхайте."
+            },
+            {
+              "exercise_id": "Incline_Push-Up",
+              "name": "Отжимания на наклонной поверхности",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Держите корпус прямым и используйте устойчивую опору."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Incline_Push-Up",
+              "name": "Отжимания на наклонной поверхности",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Держите корпус прямым и используйте устойчивую опору."
+            },
+            {
+              "exercise_id": "Pushups",
+              "name": "Классические отжимания",
+              "sets": 3,
+              "reps": 8,
+              "seconds": null,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Incline_Push-Up",
+                  "name": "Отжимания на наклонной поверхности"
+                }
+              ],
+              "tip": "Держите тело на одной линии и не задерживайте дыхание."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 20,
+              "rest": 45,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "legs",
+      "version": 1,
+      "title": "Ягодицы и ноги",
+      "description": "Три дня с разными акцентами: жим, наклон и присед.",
+      "goal": "Сила",
+      "level": "Средний",
+      "place": "Зал",
+      "equipment": "Тренажёры и свободные веса",
+      "minutes": 45,
+      "weeks": 6,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Leg_Press",
+              "name": "Жим ногами",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Squat_To_A_Bench",
+                  "name": "Присед к скамье с гантелями"
+                }
+              ],
+              "tip": "Держите колени в направлении носков."
+            },
+            {
+              "exercise_id": "Barbell_Glute_Bridge",
+              "name": "Ягодичный мост со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Вверху не переразгибайте поясницу."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Standing_Calf_Raises",
+              "name": "Подъемы на носки стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Calf_Raise",
+                  "name": "Подъемы на носки сидя"
+                }
+              ],
+              "tip": "Задержитесь наверху, опускайтесь без отскока."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 2,
+          "exercises": [
+            {
+              "exercise_id": "Dumbbell_Rear_Lunge",
+              "name": "Обратные выпады с гантелями",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Dumbbell_Lunges",
+                  "name": "Выпады с гантелями"
+                }
+              ],
+              "tip": "Повторы указаны на каждую ногу. Сохраняйте равновесие."
+            },
+            {
+              "exercise_id": "Romanian_Deadlift",
+              "name": "Румынская тяга со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Stiff-Legged_Dumbbell_Deadlift",
+                  "name": "Становая на прямых ногах с гантелями"
+                }
+              ],
+              "tip": "Отводите таз назад, удерживая вес близко к ногам."
+            },
+            {
+              "exercise_id": "Leg_Extensions",
+              "name": "Разгибания ног в тренажере",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Single-Leg_Leg_Extension",
+                  "name": "Разгибание ног поочередно"
+                }
+              ],
+              "tip": "Совместите колени с осью тренажёра."
+            },
+            {
+              "exercise_id": "Plank",
+              "name": "Планка на предплечьях",
+              "sets": 3,
+              "reps": null,
+              "seconds": 30,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Side_Bridge",
+                  "name": "Боковая планка"
+                }
+              ],
+              "tip": "Удерживайте корпус ровно, дышите свободно."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка C",
+          "weekday": 4,
+          "exercises": [
+            {
+              "exercise_id": "Barbell_Squat",
+              "name": "Присед со штангой",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Hack_Squat",
+                  "name": "Гакк-присед в тренажере"
+                }
+              ],
+              "tip": "Настройте страховочные упоры и сохраняйте опору на пятки."
+            },
+            {
+              "exercise_id": "Lying_Leg_Curls",
+              "name": "Сгибания ног лежа",
+              "sets": 4,
+              "reps": 8,
+              "seconds": null,
+              "rest": 100,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Leg_Curl",
+                  "name": "Сгибание ног сидя в тренажере"
+                }
+              ],
+              "tip": "Плавно возвращайте ноги в исходное положение."
+            },
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Standing_Calf_Raises",
+              "name": "Подъемы на носки стоя",
+              "sets": 3,
+              "reps": 12,
+              "seconds": null,
+              "rest": 90,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Seated_Calf_Raise",
+                  "name": "Подъемы на носки сидя"
+                }
+              ],
+              "tip": "Задержитесь наверху, опускайтесь без отскока."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "return",
+      "version": 1,
+      "title": "Возвращение после перерыва",
+      "description": "Вернитесь к регулярным занятиям с двух коротких тренировок без отказа.",
+      "goal": "Тонус",
+      "level": "Любой",
+      "place": "Дом",
+      "equipment": "Без инвентаря",
+      "minutes": 20,
+      "weeks": 3,
+      "days": [
+        {
+          "name": "Тренировка A",
+          "weekday": 0,
+          "exercises": [
+            {
+              "exercise_id": "Bodyweight_Squat",
+              "name": "Приседания с собственным весом",
+              "sets": 2,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Step-up_with_Knee_Raise",
+                  "name": "Подъем на степ с подъемом колена"
+                }
+              ],
+              "tip": "Двигайтесь в комфортной амплитуде с устойчивой опорой."
+            },
+            {
+              "exercise_id": "Butt_Lift_Bridge",
+              "name": "Ягодичный мост",
+              "sets": 2,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Glute_Kickback",
+                  "name": "Отведение ноги назад"
+                }
+              ],
+              "tip": "Сделайте паузу в верхней точке без прогиба в пояснице."
+            },
+            {
+              "exercise_id": "Crunches",
+              "name": "Классические скручивания",
+              "sets": 2,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Reverse_Crunch",
+                  "name": "Обратные скручивания"
+                }
+              ],
+              "tip": "Не тяните голову руками, на усилии выдыхайте."
+            }
+          ]
+        },
+        {
+          "name": "Тренировка B",
+          "weekday": 3,
+          "exercises": [
+            {
+              "exercise_id": "Incline_Push-Up",
+              "name": "Отжимания на наклонной поверхности",
+              "sets": 2,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Pushups",
+                  "name": "Классические отжимания"
+                }
+              ],
+              "tip": "Держите корпус прямым и используйте устойчивую опору."
+            },
+            {
+              "exercise_id": "Glute_Kickback",
+              "name": "Отведение ноги назад",
+              "sets": 2,
+              "reps": 8,
+              "seconds": null,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Butt_Lift_Bridge",
+                  "name": "Ягодичный мост"
+                }
+              ],
+              "tip": "Следите за устойчивым положением таза."
+            },
+            {
+              "exercise_id": "Superman",
+              "name": "Супермен",
+              "sets": 2,
+              "reps": null,
+              "seconds": 15,
+              "rest": 60,
+              "weight": null,
+              "alternatives": [
+                {
+                  "exercise_id": "Plank",
+                  "name": "Планка на предплечьях"
+                }
+              ],
+              "tip": "Удерживайте позу без чрезмерного прогиба в пояснице."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
