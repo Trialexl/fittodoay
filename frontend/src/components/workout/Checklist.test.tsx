@@ -327,3 +327,38 @@ it('mirrors rest in community without changing the saved timer', async () => {
   expect(link.textContent).toMatch(/Отдых.*(01:00|00:59)/);
   expect(localStorage.getItem(key)).toBe(saved);
 });
+it.each(['v1', 'v2'])(
+  'shows server auto publication and changes only future consent %s',
+  async (design) => {
+    mocks.design = design;
+    publicationApi();
+    const normal = mocks.api.getMockImplementation()!;
+    let enabled = true;
+    mocks.api.mockImplementation(async (p, o) => {
+      if (p === publicationPath)
+        return { ...(await normal(p, o)), published: true, audience: 'friends' };
+      if (p === '/api/social/privacy/') {
+        if (o.method === 'PATCH') enabled = JSON.parse(o.body).auto_publish;
+        return { workout_visibility: 'friends', auto_publish: enabled };
+      }
+      return normal(p, o);
+    });
+    await showWorkout({ ...partial, set_logs: plan.logs, status: 'completed' });
+    await screen.findByText('Опубликовано · Друзья');
+    const toggle = (await screen.findByLabelText('Автопубликация')) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(false));
+    expect(mocks.api).toHaveBeenCalledWith(
+      '/api/social/privacy/',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ auto_publish: false }),
+      }),
+    );
+    expect(
+      mocks.api.mock.calls.filter(([p, o]) => p === publicationPath && o.method),
+    ).toHaveLength(0);
+    screen.getByText('Опубликовано · Друзья');
+  },
+);

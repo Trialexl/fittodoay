@@ -1,4 +1,5 @@
 import './community.css';
+import { Widget, Breakdown } from './SocialWidget';
 import { useEffect, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { useAuth } from '@/state/AuthContext';
@@ -104,6 +105,26 @@ export function Summary({
   compact?: boolean;
   preview?: string | null;
 }) {
+  const photo = preview === undefined ? item.photo_url : preview;
+  if (item.widget && !photo) {
+    return (
+      <span className="block text-left">
+        {item.caption && (
+          <span
+            className={
+              'block whitespace-pre-wrap px-4 pb-3 ' + (compact ? 'line-clamp-3' : '')
+            }
+          >
+            {item.caption}
+          </span>
+        )}
+        <Widget item={item} widget={item.widget} compact={compact} />
+        {!compact && item.muscles.length > 0 && (
+          <span className={muted}>{item.muscles.join(' · ')}</span>
+        )}
+      </span>
+    );
+  }
   if (compact)
     return (
       <span className="block text-left">
@@ -128,7 +149,7 @@ export function Summary({
           <span>
             {count(item.set_count, 'подход', 'подхода', 'подходов').replace(' ', '\n')}
           </span>
-          {item.tonnage != null && (
+          {item.show_tonnage !== false && item.tonnage != null && (
             <span>
               <strong>{item.tonnage.toLocaleString('ru-RU')} кг</strong>тоннаж
             </span>
@@ -155,7 +176,7 @@ export function Summary({
           {count(item.exercise_count, 'упражнение', 'упражнения', 'упражнений')}
         </span>
         <span>{count(item.set_count, 'подход', 'подхода', 'подходов')}</span>
-        {item.tonnage != null && (
+        {item.show_tonnage !== false && item.tonnage != null && (
           <strong>{item.tonnage.toLocaleString('ru-RU')} кг</strong>
         )}
         {item.duration_minutes != null && <span>{item.duration_minutes} мин</span>}
@@ -199,11 +220,13 @@ export function useFeed(path: string | null = '/api/social/feed/') {
 type Open = (id: number) => void;
 export function FeedCard({
   item,
+  actions,
   open,
   workout,
   update,
 }: {
   item: FeedItem;
+  actions?: React.ReactNode;
   open: Open;
   workout: (id: number, discussion?: boolean) => void;
   update: ReturnType<typeof useFeed>['update'];
@@ -347,6 +370,7 @@ export function FeedCard({
           Подробнее
         </button>
       </div>
+      {actions && <div className="px-4 pb-2">{actions}</div>}
       {failed && <p role="alert">Не удалось изменить отметку.</p>}
       <div className="px-4 pb-2 text-sm">
         {latest && (
@@ -532,7 +556,15 @@ export function WorkoutDialog({
           <>
             <Person person={data.owner} open={open} caption={dateLabel(data.date)} />
             <Summary item={data} />
-            <SetList data={data} />
+            {data.widget?.rows.length ? (
+              <Breakdown
+                item={data}
+                widget={data.widget}
+                own={user?.id === data.owner.id}
+              />
+            ) : (
+              <SetList data={data} />
+            )}
             <h3 ref={heading} tabIndex={-1} className="font-semibold">
               Комментарии
             </h3>
@@ -628,7 +660,10 @@ export function SetList({ data }: { data: WorkoutDetail }) {
             <h3 className="font-semibold">{set.exercise_name || 'Упражнение'}</h3>
           )}
           <p className={muted}>
-            Подход {set.set_index} · {setLabel(set)}
+            Подход {set.set_index} ·{' '}
+            {setLabel(
+              data.show_weights === false ? { ...set, actual_weight: null } : set,
+            )}
           </p>
         </div>
       ))}

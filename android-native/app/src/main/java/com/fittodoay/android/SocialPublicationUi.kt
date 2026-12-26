@@ -82,6 +82,7 @@ private val editorAudiences = listOf("friends" to "Друзья", "followers" to
                 Text("Так увидят публикацию", style = MaterialTheme.typography.titleMedium)
                 val shown = JSONObject(preview.toString()).apply {
                     if (removePhoto) remove("photo_url")
+                    put("audience", audience)
                     put("caption", caption); put("show_weights", audience != "nobody" && weights)
                     put("show_tonnage", audience != "nobody" && tonnage)
                     put("published", audience != "nobody")
@@ -120,21 +121,58 @@ private val editorAudiences = listOf("friends" to "Друзья", "followers" to
     }
 }
 
-@Composable internal fun PublicationShareCard(model: AppModel) {
+// Keep the lookup outside the lazy item so scrolling does not trigger network reads.
+@Composable internal fun rememberPublicationStatus(model: AppModel): JSONObject? {
     val plan = model.plan
-    val ready = canOpenPublication(plan, model.date, model.date, model.workoutSaving > 0,
+    val ready = !model.changingWorkoutStatus && !model.refreshing && canOpenPublication(plan,
+        model.date, plan.text("date"), model.workoutSaving > 0,
         maxOf(model.pendingCount, model.workoutSync.pending), model.workoutSync.syncing)
-    if (!ready || plan.text("date") != model.date) return
-    val published = plan.optBoolean("published", false)
+    if (!ready) return null
+    var status by remember(plan, model.token) { mutableStateOf(JSONObject()) }
+    LaunchedEffect(plan, model.token) {
+        try {
+            status = model.readPublicationStatus(plan) ?: JSONObject()
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* A social outage must not interrupt training. */ }
+    }
+    LaunchedEffect(plan, model.token) {
+        try { model.readPublicationPrivacy() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* The settings link also retries on entry. */ }
+    }
+    return status
+}
+
+@Composable internal fun PublicationShareCard(model: AppModel, status: JSONObject) {
+    val published = status.optBoolean("published")
+    val online = model.socialOnline
     FitCard(Modifier.testTag("publication-share-card")) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(if (published) "Опубликовано" else "Поделиться тренировкой", style = MaterialTheme.typography.titleMedium)
-                if (published) Text(plan.text("audience").let { a -> editorAudiences.firstOrNull { it.first == a }?.second ?: "Друзья" })
-                else Text("Выберите, что увидят зрители. Тренировка без публикации останется только у вас.",
-                    style = MaterialTheme.typography.bodySmall)
+                Text(when {
+                    published -> "Опубликовано"
+                    status.has("published") -> "Не опубликовано"
+                    else -> "Публикация тренировки"
+                }, style = MaterialTheme.typography.titleMedium)
+                Text(when {
+                    published -> audienceLabel(status.text("audience")) ?: "В ленте"
+                    !online -> "Статус доступен после подключения"
+                    model.plan.finishedEarly -> "Досрочное завершение · только вручную"
+                    status.has("published") -> "Выберите, что увидят зрители"
+                    else -> "Проверьте статус в редакторе"
+                }, style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedButton(onClick = { model.openPublication(model.date) }, enabled = !model.publicationLoading && !model.socialBusy("publication")) { Text("Поделиться") }
+            OutlinedButton(onClick = { model.openPublication(model.date) },
+                enabled = online && !model.publicationLoading && !model.socialBusy("publication")) {
+                Text(if (published) "Изменить" else "Поделиться")
+            }
+        }
+        TextButton(onClick = {
+            model.socialOverlay.value = "privacy"
+            model.navigate(Screen.Social)
+        }, enabled = online) {
+            Text(autoPublishLabel(model.socialPrivacy) ?: "Настроить автопубликацию")
+            Icon(Icons.Outlined.ChevronRight, "Профиль и приватность")
         }
     }
 }

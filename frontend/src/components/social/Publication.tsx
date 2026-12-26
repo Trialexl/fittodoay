@@ -8,7 +8,7 @@ import { apiFetch } from '@/lib/api';
 import { dateLabel, muted, usePrivacy, card, useList } from './common';
 import { Audience, Toggle, audiences } from './Visibility';
 import { Summary, SetList } from './Feed';
-import type { WorkoutDetail, FeedItem } from './types';
+import type { WorkoutDetail, FeedItem, Privacy } from './types';
 
 const pathFor = (date: string) => `/api/social/publications/${date}/`;
 async function resize(file: File) {
@@ -73,6 +73,16 @@ function Composer({
     ...day,
     ...form,
     tonnage: form.show_tonnage ? day.tonnage : null,
+    // Never preview owner-only advice or preformatted rows under changed settings.
+    widget: day.widget && {
+      ...day.widget,
+      rows: [],
+      recommendations: [],
+      comparison:
+        form.show_weights && form.show_tonnage && form.audience === day.audience
+          ? day.widget.comparison
+          : null,
+    },
     sets: day.sets.map((set) => ({
       ...set,
       actual_weight: form.show_weights ? set.actual_weight : null,
@@ -201,7 +211,68 @@ function Composer({
     document.body,
   );
 }
-export function Publication({ date, entry }: { date: string; entry?: FeedItem }) {
+function AutoPublication({ early }: { early: boolean }) {
+  const { token } = useAuth();
+  const { data, mutate, error } = usePrivacy();
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const audience = data?.workout_visibility;
+  const allowed = audience === 'friends' || audience === 'followers';
+  async function change(auto_publish: boolean) {
+    if (!allowed || saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      const saved = await apiFetch<Privacy>('/api/social/privacy/', {
+        token,
+        method: 'PATCH',
+        body: JSON.stringify({ auto_publish }),
+      });
+      await mutate(saved, false);
+      if (saved.auto_publish !== auto_publish) setFailed(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (error)
+    return (
+      <Button variant="ghost" onClick={() => void mutate()}>
+        Повторить загрузку настроек публикации
+      </Button>
+    );
+  if (!data) return null;
+  return (
+    <div className="w-full">
+      <Toggle
+        label="Автопубликация"
+        checked={allowed && !!data.auto_publish}
+        disabled={saving || !allowed}
+        change={change}
+      />
+      <p className={muted}>
+        {allowed
+          ? `Для следующих полных тренировок · ${audiences[audience]}`
+          : 'Только я · выберите аудиторию в профиле сообщества, чтобы включить автопубликацию.'}
+      </p>
+      {early && (
+        <p className={muted}>Досрочные тренировки не публикуются автоматически.</p>
+      )}
+      {failed && <p role="alert">Не удалось изменить автопубликацию.</p>}
+    </div>
+  );
+}
+
+export function Publication({
+  date,
+  entry,
+  early = false,
+}: {
+  date: string;
+  entry?: FeedItem;
+  early?: boolean;
+}) {
   const { user, token } = useAuth();
   const { mutate } = useSWRConfig();
   const [hiding, setHiding] = useState(false);
@@ -210,6 +281,10 @@ export function Publication({ date, entry }: { date: string; entry?: FeedItem })
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Only the confirmed, synced workout result mounts without a feed entry.
+  useEffect(() => {
+    if (!entry) void mutate('/api/social/feed/', undefined, { revalidate: true });
+  }, [date, entry, mutate]);
   const valid =
     loaded &&
     loaded.date === date &&
@@ -256,7 +331,7 @@ export function Publication({ date, entry }: { date: string; entry?: FeedItem })
       revalidate: true,
     });
     void mutate(`/api/social/profile/${user?.id}/`);
-    void mutate('/api/social/shareable/');
+    void mutate('/api/social/feed/', undefined, { revalidate: true });
     void mutate('/api/social/publications/');
     void mutate(`/api/social/workouts/${id}/`, undefined, { revalidate: true });
   }
@@ -278,6 +353,8 @@ export function Publication({ date, entry }: { date: string; entry?: FeedItem })
   }
   return (
     <div className="flex flex-wrap items-center gap-2 mt-2 text-sm">
+      {!entry && <AutoPublication early={early} />}
+      {!item.published && <span>Не опубликовано</span>}
       {item.published && <span>Опубликовано · {audiences[item.audience]}</span>}
       <Button
         variant="secondary"
@@ -343,73 +420,5 @@ export function Publications() {
         </>
       )}
     </div>
-  );
-}
-type Day = Pick<FeedItem, 'date' | 'id' | 'day_name' | 'program_name' | 'published'>;
-export function DayPicker({ close }: { close: () => void }) {
-  const days = useList<Day>('/api/social/shareable/');
-  const { user, token } = useAuth();
-  const { mutate } = useSWRConfig();
-  const [selected, select] = useState<WorkoutDetail>();
-  const [busy, setBusy] = useState(false);
-  const [failed, fail] = useState(false);
-  async function choose(day: Day) {
-    setBusy(true);
-    fail(false);
-    try {
-      const data = await apiFetch<WorkoutDetail>(pathFor(day.date), { token });
-      if (
-        data.id !== day.id ||
-        data.date !== day.date ||
-        data.owner.id !== user?.id ||
-        !Array.isArray(data.sets)
-      )
-        throw new Error();
-      select(data);
-    } catch {
-      fail(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (selected)
-    return (
-      <Composer
-        day={selected}
-        close={() => select(undefined)}
-        saved={() => {
-          close();
-          void mutate(
-            (k) =>
-              typeof k === 'string' &&
-              /^\/api\/social\/(profile|workouts|shareable|publications)\//.test(k),
-            undefined,
-            { revalidate: true },
-          );
-        }}
-      />
-    );
-  return (
-    <Modal open onClose={close} title="Завершённые тренировки" className="max-w-lg">
-      {failed && <p role="alert">Не удалось открыть тренировку. Повторите выбор.</p>}
-      {days.items.map((day) => (
-        <button
-          key={day.id}
-          disabled={busy}
-          aria-label={`Выбрать тренировку ${day.date}`}
-          className="block w-full text-left py-3 border-b [overflow-wrap:anywhere]"
-          onClick={() => choose(day)}
-        >
-          <strong>{day.day_name || day.program_name || 'Тренировка'}</strong>
-          <span className={'block ' + muted}>
-            {dateLabel(day.date)} · {day.published ? 'Изменить публикацию' : 'Поделиться'}
-          </span>
-        </button>
-      ))}
-      {days.data && !days.items.length && (
-        <p>Завершите тренировку, чтобы поделиться результатом.</p>
-      )}
-      {days.controls}
-    </Modal>
   );
 }

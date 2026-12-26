@@ -8,7 +8,7 @@ import { Competitions } from './Competitions';
 import { Header } from './Header';
 import { ProfileDialog } from './ProfileDialog';
 import { Friends } from './Friends';
-import { DayPicker } from './Publication';
+import { Publication } from './Publication';
 import { SocialAvatar } from './SocialAvatar';
 import { WorkoutReturn } from './WorkoutReturn';
 import { Tabs, card } from './common';
@@ -20,12 +20,12 @@ export function SocialPage() {
 function Community() {
   const { user } = useAuth();
   const [tab, setTab] = useState<'feed' | 'friends' | 'competitions'>('feed');
-  const [picker, setPicker] = useState(false);
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const feed = useFeed();
-  const seen = new Set<number>([user!.id]);
-  const athletes = feed.items.filter(({ owner }) => {
+  const posts = feed.items.filter((item) => item.owner.id !== user!.id || item.published);
+  const seen = new Set<number>();
+  const athletes = posts.filter(({ owner }) => {
     if (seen.has(owner.id)) return false;
     seen.add(owner.id);
     return true;
@@ -44,10 +44,13 @@ function Community() {
   type Layer = { kind: 'profile' | 'workout'; id: number; discussion?: boolean };
   const [layers, setLayers] = useState<Layer[]>(() => {
     const id =
-      typeof window === 'undefined' ? null : inviteId(new URLSearchParams(location.search));
+      typeof window === 'undefined'
+        ? null
+        : inviteId(new URLSearchParams(location.search));
     return id ? [{ kind: 'profile', id }] : [];
   });
-  const setProfile = (id: number) => setLayers((prev) => [...prev, { kind: 'profile', id }]);
+  const setProfile = (id: number) =>
+    setLayers((prev) => [...prev, { kind: 'profile', id }]);
   const setWorkout = (id: number, discussion = false) =>
     setLayers((prev) => [...prev, { kind: 'workout', id, discussion }]);
   const close = () => setLayers((prev) => prev.slice(0, -1));
@@ -68,18 +71,7 @@ function Community() {
           select={selectTab}
           options={{ feed: 'Лента', friends: 'Друзья', competitions: 'Соревнования' }}
         />
-        {tab === 'feed' && (
-          <button
-            title="Создать публикацию"
-            aria-label="Создать публикацию"
-            className="new-post"
-            onClick={() => setPicker(true)}
-          >
-            +
-          </button>
-        )}
       </div>
-      {picker && <DayPicker close={() => setPicker(false)} />}
       {tab === 'competitions' ? (
         <Competitions
           key={selected}
@@ -114,15 +106,6 @@ function Community() {
           }}
         >
           <div className="athletes" aria-label="Активные спортсмены">
-            <button onClick={() => setPicker(true)} aria-label="Поделиться тренировкой">
-              <SocialAvatar
-                size="lg"
-                displayName={user!.display_name || user!.first_name || 'Я'}
-                avatarUrl={user!.avatar_url}
-              />
-              <b aria-hidden>+</b>
-              <span>Создать</span>
-            </button>
             {athletes.map(({ id, owner }) => (
               <button
                 key={owner.id}
@@ -139,12 +122,12 @@ function Community() {
             ))}
           </div>
           {feed.data && feed.isValidating && <p role="status">Обновляем ленту…</p>}
-          {feed.data && !feed.items.length && (
+          {feed.data && !posts.length && (
             <div className={card + ' space-y-3 text-center'}>
               <h2 className="text-lg font-semibold">В ленте пока нет тренировок</h2>
               <p>
-                Подпишитесь на друзей, чтобы видеть их тренировки. В профиле можно выбрать,
-                кому показывать свои.
+                Подпишитесь на друзей, чтобы видеть их тренировки. В профиле можно
+                выбрать, кому показывать свои.
               </p>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button onClick={() => selectTab('friends')}>Найти людей</Button>
@@ -154,10 +137,15 @@ function Community() {
               </div>
             </div>
           )}
-          {feed.items.map((item) => (
+          {posts.map((item) => (
             <FeedCard
               key={item.id}
               item={item}
+              actions={
+                item.owner.id === user!.id && (
+                  <Publication entry={item} date={item.date} />
+                )
+              }
               open={setProfile}
               workout={setWorkout}
               update={feed.update}

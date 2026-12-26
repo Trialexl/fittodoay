@@ -19,13 +19,15 @@ internal fun applyPublication(card: JSONObject, payload: JSONObject): JSONObject
     JSONObject(card.toString()).apply {
         for (key in listOf("audience", "caption", "show_weights", "show_tonnage", "comments_enabled"))
             put(key, payload.opt(key))
-        put("published", payload.text("audience") != "nobody")
+        put("published", payload.optBoolean("published", true) && payload.text("audience") in setOf("friends", "followers"))
     }
 
 internal fun canOpenPublication(plan: JSONObject, date: String, dateShown: String, saving: Boolean,
     queued: Int, syncing: Boolean): Boolean =
     date == dateShown && !saving && queued == 0 && !syncing &&
-        plan.text("date") == date && plan.text("status") in finishedStatuses
+        plan.text("date") == date && plan.array("logs").none { it.optBoolean("queued") } &&
+        (if (plan.array("folders").isEmpty()) plan.text("status") in finishedStatuses
+         else widgetAvailable(plan, date, 0))
 
 internal fun publicationPath(date: String) = "/api/social/publications/$date/"
 
@@ -41,5 +43,18 @@ internal fun publicationEditorFields(audience: String, caption: String,
             put("photo_base64", java.util.Base64.getEncoder().encodeToString(jpeg))
         }
     }
+
+internal fun audienceLabel(value: String) = when (value) {
+    "friends" -> "Друзья"
+    "followers" -> "Подписчики"
+    else -> null
+}
+
+internal fun autoPublishLabel(privacy: JSONObject): String? {
+    if (!privacy.has("auto_publish")) return null
+    val audience = audienceLabel(privacy.text("workout_visibility"))
+    return if (privacy.optBoolean("auto_publish") && audience != null) "Автопубликация: $audience"
+    else "Автопубликация выключена"
+}
 
 internal const val MAX_POST_PHOTO = 3 * 1024 * 1024

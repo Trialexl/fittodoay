@@ -6,7 +6,22 @@ export type SocialOwner = {
 };
 
 export type PersonalBest = { exercise_name: string; weight: number; reps: number | null };
+export type SocialWidget = {
+  planned_sets: number | null;
+  completed_sets: number;
+  total_reps: number;
+  comparison: null | {
+    previous_date: string;
+    current_load: number;
+    previous_load: number;
+    delta_percent: number;
+    partial: boolean;
+  };
+  rows: { name: string; current: string; previous: string | null; badge: string | null }[];
+  recommendations: string[];
+};
 export type FeedItem = {
+  widget?: SocialWidget | null;
   photo_url?: string | null;
   record?: PersonalBest | null;
   latest_comment?: SocialComment | null;

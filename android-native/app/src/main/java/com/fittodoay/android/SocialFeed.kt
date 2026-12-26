@@ -32,19 +32,10 @@ import org.json.JSONObject
 internal val aqua: Color @Composable get() = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff54efdb) else Color(0xff006d65)
 internal val gold: Color @Composable get() = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xffffd78d) else Color(0xff835000)
 
-@Composable internal fun Athletes(model: AppModel, feed: List<JSONObject>, own: SocialUser, create: () -> Unit) {
+@Composable internal fun Athletes(model: AppModel, feed: List<JSONObject>, own: SocialUser) {
     val posts = remember(feed, own.id) { activeAthletes(feed, own.id) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Column(Modifier.width(64.dp).clickable(onClick = create), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.padding(3.dp)) {
-                    SocialAvatar(model, own.avatarUrl, own.displayName, 56)
-                    Icon(Icons.Outlined.Add, "Создать публикацию", Modifier.align(Alignment.BottomEnd).size(21.dp)
-                        .background(aqua, CircleShape), tint = MaterialTheme.colorScheme.background)
-                }
-                Text("Создать", style = MaterialTheme.typography.labelMedium)
-            }
-        }
+
         items(posts, key = { it.user.id }) { post ->
             Column(Modifier.width(64.dp).clickable { model.openSocialWorkout(post.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.border(2.dp, aqua, CircleShape).padding(4.dp)) {
@@ -69,7 +60,9 @@ internal val gold: Color @Composable get() = if (MaterialTheme.colorScheme.backg
     Box(Modifier.fillMaxWidth().heightIn(min = 175.dp, max = 320.dp).aspectRatio(1.7f)
         .background(Brush.linearGradient(listOf(Color(0xff102338), Color(0xff078b87), Color(0xff162432))))) {
         Icon(Icons.Outlined.FitnessCenter, null, Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(1f).rotate(18f), tint = Color.White.copy(alpha = .28f))
-        if (image != null) AsyncImage(image, "Фото тренировки", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        if (image != null) key(model.postPhotoRevision[post.id], post.id) {
+            AsyncImage(image, "Фото тренировки", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x16000000), Color(0xec060e16)))))
         if (post.record != null) Row(Modifier.padding(12.dp).background(Color(0xc010141b), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -90,25 +83,34 @@ internal val gold: Color @Composable get() = if (MaterialTheme.colorScheme.backg
     val post = remember(item) { parseSocialFeed(JSONArray().put(item)).single() }
     val id = post.id
     val owner = post.user
-    val canReact = model.socialProfile.optInt("id") > 0 && owner.id != model.socialProfile.optInt("id")
+    val viewer = model.socialProfile.optInt("id")
+    val mine = viewer > 0 && viewer == owner.id
+    val canReact = viewer > 0 && owner.id > 0 && !mine
+    val widget = remember(item, photo) { if (useSocialWidget(item, photo != null)) socialWidget(item) else null }
     FitCard(Modifier.testTag("social-workout-$id").clickable(enabled = !detail) { model.openSocialWorkout(id) }, padding = 0.dp) {
         Row(Modifier.fillMaxWidth().clickable(enabled = !preview) { model.openSocialFriend(owner.id) }.padding(start = 14.dp, top = 14.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SocialAvatar(model, owner.avatarUrl, owner.displayName, 42)
             Column(Modifier.weight(1f)) {
-                Text(owner.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(socialDate(post.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(owner.displayName + if (mine && !preview) " · вы" else "", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(socialDate(post.createdAt), audienceLabel(item.text("audience"))).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!preview) Icon(Icons.Outlined.ChevronRight, "Профиль автора")
+            if (mine && !preview && !detail) IconButton(onClick = { model.openPublication(post.createdAt) },
+                enabled = !model.publicationLoading && !model.socialBusy("publication")) {
+                Icon(Icons.Outlined.Edit, "Изменить публикацию и фото")
+            } else if (!preview) Icon(Icons.Outlined.ChevronRight, "Профиль автора")
         }
         if (post.caption.isNotBlank()) Text(post.caption, Modifier.padding(horizontal = 14.dp))
-        WorkoutHero(model, post, photo)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            post.durationMinutes?.let { SocialMetric("время", "$it мин") }
-            post.exerciseCount?.let { SocialMetric("упражнений", "$it") }
-            SocialMetric("подходов", post.setCount.toString())
-            if (post.showTonnage) SocialMetric("кг · тоннаж", java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("ru")).format(post.tonnage))
-            else post.completion?.let { SocialMetric("выполнено", "$it %") }
+        if (widget != null) WorkoutSummary(post, widget, link = !detail)
+        else {
+            WorkoutHero(model, post, photo)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                post.durationMinutes?.let { SocialMetric("время", "$it мин") }
+                post.exerciseCount?.let { SocialMetric("упражнений", "$it") }
+                SocialMetric("подходов", post.setCount.toString())
+                if (post.showTonnage) SocialMetric("кг · тоннаж", java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("ru")).format(post.tonnage))
+                else post.completion?.let { SocialMetric("выполнено", "$it %") }
+            }
         }
         if (!preview) Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp)) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -126,8 +128,10 @@ internal val gold: Color @Composable get() = if (MaterialTheme.colorScheme.backg
                     Text(" ${post.commentCount}", color = MaterialTheme.colorScheme.onSurface)
                 }
                 Spacer(Modifier.weight(1f))
-                if (!detail) Text("Подробнее", color = aqua, style = MaterialTheme.typography.labelLarge)
-                else post.completion?.let { Text("$it %") }
+                if (widget == null) {
+                    if (!detail) Text("Подробнее", color = aqua, style = MaterialTheme.typography.labelLarge)
+                    else post.completion?.let { Text("$it %") }
+                }
             }
             if (!detail && item.optBoolean("comments_enabled", true)) {
                 post.latestComment?.let { latest ->

@@ -120,7 +120,20 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         if (account.isEmpty()) return
         val repo = repository()
         repositoryJob = viewModelScope.launch {
-            launch { repo.state.collect { state -> if (token == account) { workoutSync = state; pendingCount = state.pending } } }
+            launch {
+                var hadPending = false
+                repo.state.collect { state ->
+                    if (token != account) return@collect
+                    workoutSync = state
+                    pendingCount = state.pending
+                    // This includes WorkManager acknowledgements while Community is open.
+                    if (state.pending > 0) hadPending = true
+                    if (hadPending && !state.syncing && state.pending == 0 && state.error == null) {
+                        hadPending = false
+                        invalidateWorkoutFeed()
+                    }
+                }
+            }
             launch { repo.observePending().collect { count -> if (token == account) pendingCount = count } }
             launch { repo.snapshot.collect { snapshot -> if (token == account && snapshot != null) {
                 if (date == snapshot.date && repo.revision(snapshot.date) == snapshot.revision) plan = snapshot.plan
@@ -182,6 +195,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var publicationDate by mutableStateOf(""); private set
     var publicationLoading by mutableStateOf(false); private set
     var publicationRevision = 0L
+    internal val postPhotoRevision = mutableStateMapOf<Int, Long>()
     val socialDrafts = mutableStateMapOf<Int, String>()
     private var socialRevision = 0L
     private var searchRevision = 0L
@@ -335,7 +349,8 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         clearMotivation()
         socialPages.clear(); socialDrafts.clear(); socialFriend = null; socialUnreadCount = 0
         socialProfile = JSONObject(); socialPrivacy = JSONObject(); socialWorkout = null; avatarRevision = 0
-        publicationPreview = null; publicationDate = ""
+        closePublication()
+        postPhotoRevision.clear()
         profile = JSONObject(); preferences = JSONObject(); tracks = emptyList(); reviews = emptyList()
         days = emptyList(); weights = emptyList(); exerciseStats = emptyList(); trends = JSONObject()
         restUntil = 0; executionUntil = 0; executionDone = null; audio.accountChanged()
@@ -647,6 +662,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     fun toggleSocialLike(item: JSONObject) = run("social-like-${item.optInt("id")}") {
         requireSocialOnline()
         val id = item.getInt("id")
+        require(item.getJSONObject("owner").getInt("id") != socialProfile.optInt("id"))
         val liked = !item.optBoolean("liked_by_me")
         val result = api.call("/api/social/workouts/$id/like/", if (liked) "POST" else "DELETE") as JSONObject
         changeWorkout(id) { applySocialLike(it, result.optBoolean("liked", liked)).apply {
@@ -684,6 +700,32 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         if (it.optJSONObject("latest_comment")?.optInt("id") == commentId)
             JSONObject(it.toString()).put("latest_comment", updated ?: JSONObject.NULL) else it
     }
+    private fun invalidateWorkoutFeed() {
+        socialPages.remove("feed")
+        socialPages.remove("publications")
+        socialPages.remove("profile:${socialProfile.optInt("id")}")
+        // Navigation always requests a fresh first page. Never block training on social I/O.
+        if (screen == Screen.Social && socialOnline) refresh()
+    }
+
+    // Only the server can confirm an automatic publication. No POST or offline write.
+    internal suspend fun readPublicationStatus(expected: JSONObject): JSONObject? {
+        val account = token
+        if (!socialOnline || account.isBlank()) return null
+        val result = socialGet(publicationPath(expected.text("date")))
+        if (account != token || expected !== plan || result.text("date") != date ||
+            result.optInt("id") != expected.optInt("id")) return null
+        return applyPublication(JSONObject(), result)
+    }
+
+    internal suspend fun readPublicationPrivacy() {
+        val account = token
+        val revision = socialRevision
+        if (account.isBlank() || !socialOnline) return
+        val privacy = socialGet("/api/social/privacy/")
+        if (account == token && revision == socialRevision) socialPrivacy = privacy
+    }
+
     fun openPublication(date: String) {
         if (publicationLoading || date.isEmpty()) return
         val revision = ++publicationRevision
@@ -707,6 +749,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         val result = api.call(publicationPath(date), "PUT", payload) as JSONObject
         if (date != publicationDate) return@run
         closePublication()
+        if (payload.has("photo_base64")) postPhotoRevision[result.optInt("id")] = publicationRevision
         publicationChanged(date, result)
         notice = if (result.optBoolean("published")) "Тренировка опубликована" else "Публикация скрыта"
     }
@@ -723,16 +766,15 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         socialRevision++
         val own = socialProfile.optInt("id")
         socialPages.remove("profile:$own")
-        if (plan.text("date") == date && plan.text("status") in finishedStatuses) plan = applyPublication(plan, result)
+        if (plan.text("date") == date) plan = applyPublication(plan, result)
+        if (screen != Screen.Social) socialPages.remove("feed")
         for (key in listOf("feed", "publications")) updateSocialRows(key) { rows ->
             rows.mapNotNull { row ->
                 if (row.text("date") == date && row.optJSONObject("owner")?.optInt("id") == own)
                     result.takeIf { it.optBoolean("published") } else row
             }
         }
-        updateSocialRows("shareable") { rows -> rows.map {
-            if (it.text("date") == date) JSONObject(it.toString()).put("published", result.optBoolean("published")) else it
-        } }
+
         if (screen == Screen.Social) {
             refreshMyPublications()
             if (own > 0) loadSocialList("profile:$own")
@@ -754,8 +796,11 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         requireSocialOnline()
         socialPrivacy = api.call("/api/social/privacy/", "PATCH", payload) as JSONObject
         if (payload.text("workout_visibility") == "nobody") {
+            val own = socialProfile.optInt("id")
             socialPages.remove("publications")
-            socialPages.remove("profile:${socialProfile.optInt("id")}")
+            socialPages.remove("profile:$own")
+            updateSocialRows("feed") { rows -> rows.filterNot { it.optJSONObject("owner")?.optInt("id") == own } }
+            if (socialWorkout?.optJSONObject("owner")?.optInt("id") == own) closeSocialWorkout()
         }
         socialRevision++
         socialProfile = JSONObject(socialProfile.toString()).apply {
@@ -979,8 +1024,8 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
             if (account == token && date == selected && repo.revision(selected) == snapshot.revision) {
                 if (snapshot.plan.text("status") in finishedStatuses) {
                     publicationRevision++; publicationPreview = null
-                    socialPages.remove("publications")
                 }
+                invalidateWorkoutFeed()
                 plan = snapshot.plan
                 recommendations = emptyList()
                 usingLocalData = false

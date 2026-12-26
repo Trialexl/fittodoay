@@ -43,17 +43,6 @@
 .community [aria-label='Разделы сообщества'] button[aria-selected='true'] {
   color: var(--aqua);
 }
-.community .new-post,
-.athletes b {
-  background: #55efd9;
-  color: #09262a;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  font-size: 26px;
-}
 .athletes {
   display: flex;
   gap: 11px;
@@ -71,14 +60,6 @@
   outline: 2px solid var(--aqua);
   outline-offset: 2px;
   margin: 4px;
-}
-.athletes b {
-  position: absolute;
-  top: 40px;
-  right: 0;
-  font-size: 16px;
-  width: 21px;
-  height: 21px;
 }
 .athletes button > span:last-child {
   display: block;

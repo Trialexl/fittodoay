@@ -474,7 +474,7 @@ it('opens feed first with one shortcut per athlete across pages',async()=>{
  const strip=await screen.findByLabelText('Активные спортсмены');
  fireEvent.click(await screen.findByText('Показать ещё'));
  await screen.findByText('Спина');
- expect(within(strip).getAllByRole('button')).toHaveLength(2);
+ expect(within(strip).getAllByRole('button')).toHaveLength(1);
  fireEvent.click(within(strip).getByLabelText('Последняя тренировка: Анна'));
  await screen.findByText('Сильно!');
 });
@@ -516,24 +516,29 @@ it('edits then hides from my publications with fresh day details',async()=>{
 it('saves a publication to only me and converts it to unpublished',async()=>{
  let sent:{audience?:string}={};const normal=api.getMockImplementation()!;const path='/api/social/publications/2026-12-11/';api.mockImplementation(async(p,o)=>{if(p==='/api/social/publications/')return {results:[{...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:sent?.audience!=='nobody',audience:sent?.audience??'friends'}]};if(p===path){if(o.method==='PUT'){sent=JSON.parse(o.body);return {...feedItem,owner:{id:1,display_name:'Маша'},...sent,published:false,sets:[]}}return {...feedItem,owner:{id:1,display_name:'Маша'},published:true,audience:'friends',sets:[]}}return normal(p,o)});renderSocial();fireEvent.click(screen.getByLabelText('Мой профиль'));fireEvent.click(await screen.findByText('Мои публикации'));fireEvent.click(await screen.findByText('Изменить'));await screen.findByLabelText('Подпись');fireEvent.click(within(screen.getByRole('dialog',{name:'Изменить публикацию'})).getByLabelText('Только я'));fireEvent.click(screen.getByText('Сохранить публикацию'));await screen.findByText('Поделиться');expect(sent.audience).toBe('nobody');
 });
-it('chooses finished day from plus', async () => {
+it('mixes published own days with athletes without create controls or self reactions', async () => {
   const normal = api.getMockImplementation()!;
+  const own = {
+    ...feedItem,
+    id: 45,
+    owner: { id: 1, display_name: 'Маша' },
+    published: true,
+    audience: 'friends',
+  };
   api.mockImplementation(async (p, o) =>
-    p === '/api/social/shareable/'
-      ? { results: [{ ...feedItem, published: false }] }
-      : p === '/api/social/publications/2026-12-11/'
-        ? {
-            ...feedItem,
-            owner: { id: 1, display_name: 'Маша' },
-            sets: [],
-            published: false,
-          }
-        : normal(p, o),
+    p === '/api/social/feed/'
+      ? { results: [own, feedItem, { ...own, id: 47, published: false }] }
+      : normal(p, o),
   );
   renderSocial();
-  fireEvent.click(screen.getByLabelText('Создать публикацию'));
-  fireEvent.click(await screen.findByLabelText('Выбрать тренировку 2026-12-11'));
-  await screen.findByLabelText('Предпросмотр публикации');
+  await screen.findByLabelText('Последняя тренировка: Анна');
+  expect(screen.queryByLabelText(/Создать публикацию|Поделиться тренировкой/)).toBeNull();
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+  const mine = within(screen.getAllByRole('article')[0]);
+  for (const name of ['Огонь', 'Поставить отметку Нравится'])
+    expect((mine.getByLabelText(name) as HTMLButtonElement).disabled).toBe(true);
+  mine.getByText('Изменить');
+  expect(api.mock.calls.some(([p]) => p.includes('publications/'))).toBe(false);
 });
 it('reacts to a record from feed', async () => {
   const normal = api.getMockImplementation()!;
@@ -672,11 +677,12 @@ it('resizes publication image and sends raw jpeg', async () => {
   const day = {
     ...feedItem,
     owner: { id: 1, display_name: 'Маша' },
-    published: false,
+    published: true,
+    audience: 'friends',
     sets: [],
   };
   api.mockImplementation(async (p, o) =>
-    p === '/api/social/shareable/'
+    p === '/api/social/feed/'
       ? { results: [day] }
       : p.includes('publications/2026')
         ? {
@@ -699,14 +705,13 @@ it('resizes publication image and sends raw jpeg', async () => {
     .mockReturnValue('data:image/jpeg;base64,UkFX');
   try {
     renderSocial();
-    fireEvent.click(screen.getByLabelText('Создать публикацию'));
-    fireEvent.click(await screen.findByLabelText('Выбрать тренировку 2026-12-11'));
+    fireEvent.click(await screen.findByText('Изменить'));
     fireEvent.change(await screen.findByLabelText('Фото публикации'), {
       target: { files: [new File(['test'], 'a.png', { type: 'image/png' })] },
     });
     await screen.findByAltText('Фото тренировки');
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1600, 800);
-    fireEvent.click(screen.getByText('Опубликовать'));
+    fireEvent.click(screen.getByText('Сохранить публикацию'));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith(
         '/api/social/publications/2026-12-11/',
@@ -757,18 +762,18 @@ it('removes an existing workout photo explicitly', async () => {
     vi.fn(async () => new Response(new Blob(['jpeg']))),
   );
   api.mockImplementation(async (p, o) =>
-    p === '/api/social/shareable/'
+    p === '/api/social/feed/'
       ? { results: [day] }
       : p.includes('publications/2026')
         ? day
         : normal(p, o),
   );
   renderSocial();
-  fireEvent.click(screen.getByLabelText('Создать публикацию'));
-  fireEvent.click(await screen.findByLabelText('Выбрать тренировку 2026-12-11'));
-  await screen.findByAltText('Фото тренировки');
+  fireEvent.click(await screen.findByText('Изменить'));
+  const preview = within(await screen.findByLabelText('Предпросмотр публикации'));
+  await preview.findByAltText('Фото тренировки');
   fireEvent.click(screen.getByText('Удалить фото'));
-  expect(screen.queryByAltText('Фото тренировки')).toBeNull();
+  expect(preview.queryByAltText('Фото тренировки')).toBeNull();
   fireEvent.click(screen.getByText('Сохранить публикацию'));
   await screen.findByRole('alert');
   expect(api).toHaveBeenCalledWith(
@@ -1008,4 +1013,123 @@ it('shows own awards and opens the earned detail from the weekly hero', async ()
   await screen.findByText('Мои достижения');
   fireEvent.click(screen.getByText('Первая сотня'));
   screen.getByText('Сто занятий');
+});
+const widget = {
+  planned_sets: 10,
+  completed_sets: 8,
+  total_reps: 72,
+  comparison: {
+    previous_date: '2026-12-04',
+    current_load: 1500,
+    previous_load: 2000,
+    delta_percent: -25,
+    partial: true,
+  },
+  rows: [],
+  recommendations: [],
+};
+it('shows a partial widget comparison and ordered breakdown without owner advice for friends', async () => {
+  const normal = api.getMockImplementation()!;
+  const day = { ...feedItem, widget, show_weights: true, show_tonnage: true };
+  api.mockImplementation(async (p, o) => {
+    if (p === '/api/social/feed/') return { results: [day] };
+    if (p === '/api/social/workouts/41/')
+      return {
+        ...day,
+        sets: [],
+        widget: {
+          ...widget,
+          rows: [
+            {
+              name: 'Тяга',
+              current: '45 кг × 10',
+              previous: '40 кг × 10',
+              badge: 'вес ↑',
+            },
+            { name: 'Выпады', current: '8 повт.', previous: null, badge: null },
+          ],
+          recommendations: ['Секрет'],
+        },
+      };
+    return normal(p, o);
+  });
+  renderSocial();
+  fireEvent.click(await screen.findByText('Разбор по упражнениям'));
+  await screen.findByText('вес ↑');
+  const post = within(screen.getByRole('article'));
+  post.getByText('8 / 10');
+  post.getByText('-25%');
+  post.getByText(/общим упражнениям/);
+  const rows = screen.getByRole('list', { name: 'Подходы' }).textContent!;
+  expect(rows.indexOf('Тяга')).toBeLessThan(rows.indexOf('Выпады'));
+  expect(rows).toContain('40 кг × 10');
+  expect(rows).toContain('45 кг × 10');
+  expect(screen.queryByText('Секрет')).toBeNull();
+});
+it('redacts own widget, keeps advice in detail only and restores widget after photo removal', async () => {
+  const normal = api.getMockImplementation()!;
+  const day = {
+    ...feedItem,
+    owner: { id: 1, display_name: 'Маша' },
+    published: true,
+    audience: 'friends',
+    show_weights: false,
+    show_tonnage: false,
+    widget,
+    photo_url: '/api/social/workouts/41/photo/',
+    record: { exercise_name: 'Тяга', weight: 140, reps: 3 },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(new Blob(['jpeg']))),
+  );
+  api.mockImplementation(async (p, o) => {
+    if (p === '/api/social/feed/') return { results: [{ ...day }] };
+    if (p.includes('publications/2026') || p === '/api/social/workouts/41/') {
+      if (o.method === 'PUT') Object.assign(day, { photo_url: null });
+      return {
+        ...day,
+        sets: [],
+        widget: {
+          ...widget,
+          rows: [{ name: 'Тяга', current: '3 × 10', previous: null, badge: null }],
+          recommendations: ['Совет автору'],
+        },
+      };
+    }
+    return normal(p, o);
+  });
+  renderSocial();
+  await screen.findByAltText('Фото тренировки');
+  expect(screen.queryByText('Разбор по упражнениям')).toBeNull();
+  fireEvent.click(screen.getByText('Изменить'));
+  fireEvent.click(await screen.findByText('Удалить фото'));
+  const preview = screen.getByLabelText('Предпросмотр публикации');
+  expect(preview.textContent).toContain('повторений');
+  expect(preview.textContent).not.toMatch(/Совет автору|кг|25%/);
+  fireEvent.click(screen.getByText('Сохранить публикацию'));
+  fireEvent.click(await screen.findByText('Разбор по упражнениям'));
+  await screen.findByText('Совет автору');
+  expect(screen.getByRole('dialog').textContent).not.toMatch(/кг|25%|Предыдущая|ранее/);
+  expect(screen.queryByAltText('Фото тренировки')).toBeNull();
+});
+it('does not claim plan completion when a legacy day has no plan', async () => {
+  const normal = api.getMockImplementation()!;
+  api.mockImplementation(async (p, o) =>
+    p === '/api/social/feed/'
+      ? {
+          results: [
+            {
+              ...feedItem,
+              completion_percent: 100,
+              widget: { ...widget, comparison: null, planned_sets: null },
+            },
+          ],
+        }
+      : normal(p, o),
+  );
+  renderSocial();
+  const post = await screen.findByRole('article');
+  expect(post.textContent).not.toMatch(/План выполнен|по плану|8 \/ 0/);
+  within(post).getByText('Тренировка завершена');
 });

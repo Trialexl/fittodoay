@@ -61,7 +61,7 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
     val key = overlay.ifEmpty { if (tab == "friends") section else tab }
     LaunchedEffect(key, model.refreshing) {
         if (key == "publications" && overlay == "publications") model.refreshMyPublications()
-        if (!model.refreshing && key in listOf("shareable", "friends", "followers", "following", "follow-requests")) model.loadSocialList(key)
+        if (!model.refreshing && key in listOf("friends", "followers", "following", "follow-requests")) model.loadSocialList(key)
     }
     LaunchedEffect(key) {
         if (key in listOf("motivation", "notifications", "profile") && !model.socialBusy("motivation")) model.loadMotivation()
@@ -86,13 +86,11 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                         }
                     }
                 }
-                FilledIconButton(onClick = { overlay = "shareable" }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = aqua, contentColor = MaterialTheme.colorScheme.background)) {
-                    Icon(Icons.Outlined.Add, "Выбрать тренировку")
-                }
+
                 if (!headerInAppBar) SocialHeaderActions(model)
             } else {
                 IconButton(onClick = { back() }) { Icon(Icons.Outlined.Close, "Закрыть") }
-                Text(when (overlay) { "shareable" -> "Завершённые тренировки"; "profile" -> "Мой профиль"; "privacy" -> "Профиль и приватность"; "publications" -> "Мои публикации"; else -> "Уведомления" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(when (overlay) { "profile" -> "Мой профиль"; "privacy" -> "Профиль и приватность"; "publications" -> "Мои публикации"; else -> "Уведомления" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 if (overlay == "notifications" && model.socialUnreadCount > 0) TextButton(onClick = model::markSocialNotificationsRead,
                     enabled = !model.socialBusy("notifications")) { Text("Прочитать все") }
             }
@@ -122,12 +120,12 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                         { creating = true }, { challengeId = it })
                     "feed" -> {
                         val feed = model.socialList(key).rows
-                        item("athletes") { Athletes(model, feed, own) { overlay = "shareable" } }
+                        item("athletes") { Athletes(model, feed, own) }
                         if (feed.isEmpty() && !model.refreshing && !model.socialBusy("page-feed")) item {
                             FitCard(padding = 18.dp) {
                                 Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.primary)
-                                Text("Тренировки друзей", style = MaterialTheme.typography.titleLarge)
-                                Text("Найдите друзей по имени или никнейму и подпишитесь. Здесь появятся тренировки, которыми они делятся с подписчиками.")
+                                Text("Лента тренировок", style = MaterialTheme.typography.titleLarge)
+                                Text("Здесь появятся ваши публикации и тренировки друзей и подписок. Поделиться можно в итогах тренировки.")
                                 Button(onClick = { friends("search") }) { Text("Найти людей") }
                                 Text("Чтобы друзья нашли вас, укажите имя или никнейм. Вы сами выбираете, кто увидит ваши тренировки.")
                                 OutlinedButton(onClick = { overlay = "privacy" }) { Text("Профиль и приватность") }
@@ -135,20 +133,7 @@ private val peopleTabs = listOf("friends" to "Взаимные", "search" to "П
                         }
                         items(feed, key = { it.getInt("id") }) { SocialFeedCard(model, it) }
                     }
-                    "shareable" -> {
-                        val days = model.socialList(key).rows
-                        if (days.isEmpty() && !model.socialBusy("page-$key")) item {
-                            Text("Завершите тренировку, чтобы поделиться результатом.")
-                            Button(onClick = { overlay = ""; model.navigate(Screen.Workout) }) { Text("К тренировке") }
-                        }
-                        items(days, key = { it.getInt("id") }) { day ->
-                            FitCard(Modifier.clickable(enabled = !model.publicationLoading) { model.openPublication(day.getString("date")) }, padding = 14.dp) {
-                                Text(day.text("day_name").ifBlank { "Тренировка" }, fontWeight = FontWeight.Bold)
-                                Text(listOf(socialDate(day.text("date")), day.text("program_name")).filter(String::isNotBlank).joinToString(" · "))
-                                Text(if (day.optBoolean("published")) "Изменить публикацию" else "Поделиться", color = aqua)
-                            }
-                        }
-                    }
+
                     "profile" -> {
                         sportsContent(model, model.socialProfile, own = true) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -471,14 +456,7 @@ private fun LazyListScope.socialNotificationsContent(model: AppModel, requests: 
     DetailSurface("Тренировка", subtitle = socialDate(workout.text("date")), tag = "social-workout-detail", dismiss = model::closeSocialWorkout, compact = true) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
             item { SocialFeedCard(model, workout, detail = true) }
-            val exercises = socialSets(workout)
-            if (exercises.isNotEmpty()) item { Text("Подходы", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-            items(exercises.entries.toList()) { (name, sets) ->
-                FitCard(padding = 12.dp) {
-                    Text(name, fontWeight = FontWeight.SemiBold)
-                    sets.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                }
-            }
+            workoutBreakdown(workout, model.socialProfile.optInt("id"))
             item { Text("Комментарии", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
             if (comments.isEmpty()) item { Text("Комментариев пока нет.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(comments, key = { "social-comment-${it.optInt("id")}" }) { row ->

@@ -86,12 +86,14 @@ def test_profile_posts_filter_archive_audience_and_blocks():
     share(a, archive)
     archive.publication.legacy = True
     archive.publication.save()
-    share(b, make_workout(viewer))
+    mine = make_workout(viewer)
+    share(b, mine)
+    make_workout(viewer, today - timedelta(days=1))
     url = P + f"profile/{owner.pk}/workouts/"
     assert [row["id"] for row in a.get(url).json()["results"]] == [day.id, friends.id, archive.id]
     assert not b.get(url).json()["results"]
     b.post(P + f"users/{owner.pk}/follow/")
-    assert b.get(url).json() == b.get(P + "feed/").json()
+    assert [item["id"] for item in b.get(P + "feed/").json()["results"]] == [mine.id, day.id]
     assert [row["id"] for row in b.get(url).json()["results"]] == [day.pk]
     a.post(P + f"users/{viewer.pk}/block/")
     assert b.get(url).status_code == 404

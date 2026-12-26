@@ -3750,7 +3750,7 @@ export const Checklist = ({
             </Button>
           </div>
           {plan && ["completed","completed_early"].includes(plan.status ?? "") && plan.date === headerDate && auth.user && auth.token && !pendingCount && !isOfflineSyncing && !offlineSyncError && !changingStatus && (
-            <Publication key={`${auth.user.id}:${plan.date}`} date={plan.date} />
+            <Publication key={`${auth.user.id}:${plan.date}`} date={plan.date} early={finishedEarly} />
           )}
           {finishedEarly && onChangeStatus && (
             <Button type="button" className="mt-3 w-full" variant="secondary" disabled={blocked}

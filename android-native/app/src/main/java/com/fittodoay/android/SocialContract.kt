@@ -193,7 +193,7 @@ fun socialDate(value: String, today: LocalDate = LocalDate.now()): String {
 
 fun socialSets(workout: JSONObject) = workout.array("sets").groupBy { it.text("exercise_name").ifBlank { "Упражнение" } }
     .mapValues { (_, rows) -> rows.sortedBy { it.optInt("set_index") }.map { row ->
-        val weight = row.text("actual_weight").toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()?.replace('.', ',')
+        val weight = row.text("actual_weight").takeIf { workout.optBoolean("show_weights", true) }?.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()?.replace('.', ',')
         val reps = row.text("actual_reps").takeIf { it.isNotBlank() }
         val time = row.text("actual_time").takeIf { it.isNotBlank() }
         val effort = when {
@@ -212,7 +212,11 @@ fun socialPage(path: String, response: Any, previous: List<JSONObject> = emptyLi
         runCatching { java.net.URI(it) }.getOrNull()
     }?.takeIf { it.rawPath == path.substringBefore('?') && !it.rawQuery.isNullOrEmpty() }
         ?.let { it.rawPath + "?" + it.rawQuery }
-    return SocialPage((previous + response.rows()).distinctBy { it.optInt("id") }, next)
+    val rows = previous + response.rows()
+    val visible = if (path.substringBefore('?') == "/api/social/feed/")
+        rows.filter { it.optBoolean("published", true) && it.text("audience") != "nobody" }
+    else rows
+    return SocialPage(visible.distinctBy { it.optInt("id") }, next)
 }
 
 fun socialReadAll() = obj("all" to true)

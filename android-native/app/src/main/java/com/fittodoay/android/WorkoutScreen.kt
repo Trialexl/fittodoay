@@ -45,6 +45,7 @@ import kotlin.math.roundToInt
     val logs = model.plan.array("logs")
     val total = model.plan.array("folders").sumOf { f -> f.array("templates").sumOf { t -> t.array("exercises").filter { it.optBoolean("is_active", true) }.sumOf { e -> e.array("sets").size } } }
     val modern = true
+    val publicationStatus = rememberPublicationStatus(model)
     val planLoaded = model.plan.text("date") == model.date && (model.plan.optInt("id") > 0 || model.plan.optBoolean("offline_generated"))
     val exercises = model.plan.array("folders").flatMap { it.array("templates") }.flatMap { it.array("exercises") }.filter { it.optBoolean("is_active", true) }
     LazyPage {
@@ -112,8 +113,8 @@ import kotlin.math.roundToInt
         if (planLoaded && !model.changingWorkoutStatus && widgetAvailable(model.plan, model.date, model.workoutSaving)) item("widget-card", "widget") {
             WorkoutWidgetCard(model)
         }
-        if (planLoaded && !model.changingWorkoutStatus) item("publication-share:${model.date}", "publication") {
-            PublicationShareCard(model)
+        if (planLoaded && publicationStatus != null) item("publication-share:${model.date}", "publication") {
+            PublicationShareCard(model, publicationStatus)
         }
     }
     info?.let { ExerciseInfo(it, model) { info = null } }

@@ -24,6 +24,7 @@ from .models import (
     WorkoutFire, WorkoutLike,
 )
 from .records import best_sets, record_data
+from .widget import exercise_name, owner_recommendations, previous_sessions, social_widget
 from .services import blocked_ids, visible_days, friend_ids, notify_publication
 from .pagination import (
     ChronologicalCursorPagination,
@@ -127,15 +128,6 @@ def workout_muscles(workout: WorkoutDay):
     return sorted(names)
 
 
-def exercise_name(item):
-    movement = item.template_exercise
-    if not movement:
-        return None
-    if movement.custom_exercise:
-        return movement.custom_exercise.name
-    return str(movement.exercise) if movement.exercise else None
-
-
 def ordered_set_logs(workout: WorkoutDay):
     """Keep recorded sets in the exercise order of that workout's saved plan."""
     logs = list(workout.set_logs.all())
@@ -166,7 +158,7 @@ def ordered_set_logs(workout: WorkoutDay):
     return sorted(logs, key=position)
 
 
-def card_context(request, days):
+def card_context(request, days, *, feed=False):
     comments = WorkoutComment.objects.exclude(user_id__in=blocked_ids(request.user)).select_related(
         "user__profile"
     ).order_by("-created_at", "-id")
@@ -182,7 +174,10 @@ def card_context(request, days):
     context = social_context(request, ids)
     records = {}
     visible = visible_days(request.user).filter(user_id__in={d.user_id for d in days})
-    for row in best_sets(visible, request.user, [d.pk for d in days]):
+    record_days = visible
+    if feed or (days and getattr(days[0], "publication", None) and days[0].publication.published):
+        record_days = visible.filter(publication__published=True, publication__show_weights=True)
+    for row in best_sets(record_days, request.user, [d.pk for d in days]):
         records.setdefault(row["workout_day_id"], record_data(row))
     context["records"] = records
     context["names"] = workout_names(days)
@@ -190,6 +185,12 @@ def card_context(request, days):
     context["photos"] = set(PublicationPhoto.objects.filter(
         publication__workout_day_id__in=day_ids
     ).values_list("publication__workout_day_id", flat=True))
+    # Compact cards need history only when comparison bars can be displayed.
+    candidates = days if not feed else [
+        day for day in days if day.pk not in context["photos"]
+        and day.publication.show_weights and day.publication.show_tonnage
+    ]
+    context["previous"] = previous_sessions(candidates, visible)
     for key, model in (("likes", WorkoutLike), ("fires", WorkoutFire), ("comments", WorkoutComment)):
         totals = model.objects.filter(workout_day_id__in=day_ids).exclude(
             user_id__in=blocked_ids(request.user)
@@ -207,8 +208,11 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
     if post is None:
         prefs = getattr(workout.user, "profile", None)
         post = Publication(show_weights=bool(prefs and prefs.show_weights), show_tonnage=bool(prefs and prefs.show_tonnage))
+    draft = own and not post.published
+    weights = draft or post.show_weights
+    logs = ordered_set_logs(workout) if include_sets else list(workout.set_logs.all())
     expected, recorded = active_set_progress(
-        workout, recorded={(log.template_exercise_id, log.set_index) for log in workout.set_logs.all()}
+        workout, recorded={(log.template_exercise_id, log.set_index) for log in logs}
     )
     percent = (
         round(100 * len(recorded) / len(expected))
@@ -236,9 +240,12 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
         "published": post.published,
         "photo_url": request.build_absolute_uri(reverse("social:workout-photo", args=[workout.pk]))
         if workout.pk in context["photos"] else None,
-        "record": context["records"].get(workout.pk) if own or post.show_weights else None,
+        "record": context["records"].get(workout.pk) if weights else None,
+        "widget": None if not include_sets and workout.pk in context["photos"] else social_widget(
+            workout, logs, expected, recorded, post, include_sets, context["previous"].get(workout.pk),
+        ),
         "duration_minutes": None,
-        "tonnage": tonnage(workout) if own or post.show_tonnage else None,
+        "tonnage": tonnage(workout) if draft or post.show_tonnage else None,
         "muscles": workout_muscles(workout),
         "fire_count": fires,
         "fired_by_me": fired,
@@ -255,13 +262,13 @@ def workout_card(workout: WorkoutDay, context, include_sets=False):
                 "actual_reps": item.actual_reps,
                 "actual_weight": (
                     float(item.actual_weight)
-                    if (own or post.show_weights) and item.actual_weight is not None
+                    if weights and item.actual_weight is not None
                     else None
                 ),
                 "actual_time": item.actual_time,
                 "exercise_name": exercise_name(item),
             }
-            for item in ordered_set_logs(workout)
+            for item in logs
         ]
     return data
 
@@ -502,18 +509,16 @@ class FeedView(APIView):
     pagination_class = FeedCursorPagination
 
     def get(self, request, user_id=None):
-        queryset = visible_days(request.user)
+        queryset = visible_days(request.user).filter(publication__published=True)
         if user_id is not None:
             owner = social_user_or_404(request.user, user_id)
-            queryset = queryset.filter(user=owner, publication__published=True)
+            queryset = queryset.filter(user=owner)
         elif self.mine:
-            queryset = queryset.filter(user=request.user, publication__published=True)
-        else:
-            queryset = queryset.exclude(user=request.user)
+            queryset = queryset.filter(user=request.user)
         queryset = queryset.order_by("-date", "-id")
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        context = card_context(request, page)
+        context = card_context(request, page, feed=True)
         return paginator.get_paginated_response(
             [workout_card(item, context) for item in page]
         )
@@ -532,7 +537,10 @@ class WorkoutPhotoView(APIView):
 class WorkoutDetailView(APIView):
     def get(self, request, day_id):
         day = visible_workout_or_404(request.user, day_id)
-        return Response(workout_card(day, card_context(request, [day]), True))
+        card = workout_card(day, card_context(request, [day]), True)
+        if day.user_id == request.user.pk and card["show_weights"]:
+            card["widget"]["recommendations"] = owner_recommendations(day)
+        return Response(card)
 
 
 class WorkoutFireView(APIView):
