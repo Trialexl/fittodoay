@@ -105,6 +105,48 @@ class SessionTest {
         assertFalse(s.claim(91004))
     }
 
+    @Test fun delayedPulseAfterManualRestSkipAndSwipeKeepsCompletedSet() {
+        val s = session()
+        s.complete(10000L)
+        s.rest(true, 11000L)
+        s.rest(false, 12500L)
+        s.browse(1)
+        val restored = Session(s.encode())
+        restored.receive(state(2), 13000L)
+        assertEquals(0L, restored.until)
+        assertEquals("2:1", restored.current?.key)
+        restored.pulse(130, 9999L)
+        restored.pulse(121, 12499L)
+        restored.pulse(122, 12500L)
+        val samples = restored.queue.filter { it.getString("kind") == "pulse" }
+            .flatMap { it.getJSONArray("samples").objects() }
+        assertEquals(listOf("work", "rest", "work"), samples.map { it.getString("phase") })
+        assertEquals(listOf(1, 1, 2), samples.map { it.getInt("template_exercise_id") })
+        assertEquals(listOf(1, 1, 1), samples.map { it.getInt("set_index") })
+    }
+
+    @Test fun daySwitchRejectsLateRestSampleButAcceptsNewWorkAtBoundary() {
+        val s = session()
+        s.complete(10000L)
+        s.rest(false, 12500L)
+        s.browse(1)
+        s.receive(state(2).put("day", 4), 13000L)
+        val restored = Session(s.encode())
+        restored.receive(state(3).put("day", 4), 13100L)
+        restored.pulse(121, 12499L)
+        assertNull(restored.average)
+        assertNull(restored.fresh(13100L))
+        restored.pulse(127, 13000L)
+        val batch = restored.queue.single { it.getString("kind") == "pulse" }
+        assertEquals(4, batch.getInt("day"))
+        val sample = batch.getJSONArray("samples").objects().single()
+        assertEquals("work", sample.getString("phase"))
+        assertEquals(127, sample.getInt("bpm"))
+        restored.receive(state(4), 14000L)
+        assertNull(restored.average)
+        assertEquals("2:1", restored.current?.key)
+    }
+
     @Test fun delayedPulseUsesMeasurementTimeAcrossRestStartAndSwipe() {
         val s = session()
         s.complete(10000L)

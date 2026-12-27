@@ -65,7 +65,7 @@ internal class Session(encoded: String = "{}") {
     fun shouldMeasure(visible: Boolean, granted: Boolean) = active && visible && granted
     fun clearReading() { data.remove("bpm") }
 
-    private val localKeys = listOf("selected", "previous", "notice", "began", "ended", "bpm", "ts", "sum", "count", "owned")
+    private val localKeys = listOf("selected", "previous", "notice", "began", "ended", "bpm", "ts", "sum", "count", "owned", "skippedRest")
     private fun localKey(j: JSONObject) = "${j.optString("date")}:${j.optInt("day")}"
 
     fun receive(snapshot: JSONObject, now: Long = System.currentTimeMillis()) {
@@ -84,6 +84,9 @@ internal class Session(encoded: String = "{}") {
         val previous = if (same) data else history.remove(localKey(next)) as? JSONObject
         if (previous != null) for (key in localKeys) next.put(key, previous.opt(key))
         next.put("history", history)
+        // A new sensor registration can still deliver a sample from the previous day.
+        if (same) next.put("scopeSince", data.opt("scopeSince"))
+        else if (data.has("rev")) next.put("scopeSince", now)
         val owner = next.optLong("owned")
         // An expiry snapshot can race the alarm by a few ms; don't swallow its signal.
         if (same && owned && now - until in 0L..14999L && next.optLong("restUntil") == 0L &&
@@ -124,11 +127,13 @@ internal class Session(encoded: String = "{}") {
 
     fun pulse(bpm: Int, ts: Long) {
         if (!active || bpm !in 1..300 || ts <= data.optLong("ts")) return
+        if (ts < data.optLong("scopeSince")) return
         // A sensor callback can arrive after completion for a reading taken during the set.
         // Extending recovery shifts both the deadline and duration by the same amount.
-        val beforeDeadline = ts < until
-        val resting = beforeDeadline && (total <= 0 || ts >= until - total * 1000L)
-        val key = if (beforeDeadline) restKey else current?.key.orEmpty()
+        val skipped = data.optJSONObject("skippedRest")?.takeIf { ts < it.getLong("end") }
+        val resting = if (skipped != null) ts >= skipped.getLong("start")
+            else ts < until && (total <= 0 || ts >= until - total * 1000L)
+        val key = skipped?.getString("slot") ?: if (ts < until) restKey else current?.key.orEmpty()
         val exercise = key.substringBefore(':').toIntOrNull()
         val index = key.substringAfter(':', "").toIntOrNull()
         val valid = exercise != null && index != null
@@ -197,7 +202,15 @@ internal class Session(encoded: String = "{}") {
 
     fun rest(extend: Boolean, at: Long = 0L) {
         if (!active || until <= at) return
-        if (extend) timer(until + 15000L, total + 15, restKey) else timer(0, 0, "")
+        if (extend) {
+            timer(until + 15000L, total + 15, restKey)
+        } else {
+            // Preserve measurement boundaries locally, not in the cancellation sent to the phone.
+            if (at > 0) data.put("skippedRest", JSONObject()
+                .put("start", if (total > 0) until - total * 1000L else 0L)
+                .put("end", at).put("slot", restKey))
+            timer(0, 0, "")
+        }
         queue += event("rest").put("restUntil", until).put("restTotal", total).put("restSlot", restKey)
     }
 
