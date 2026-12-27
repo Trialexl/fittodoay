@@ -124,8 +124,11 @@ internal class Session(encoded: String = "{}") {
 
     fun pulse(bpm: Int, ts: Long) {
         if (!active || bpm !in 1..300 || ts <= data.optLong("ts")) return
-        val resting = until > ts
-        val key = if (resting) restKey else current?.key.orEmpty()
+        // A sensor callback can arrive after completion for a reading taken during the set.
+        // Extending recovery shifts both the deadline and duration by the same amount.
+        val beforeDeadline = ts < until
+        val resting = beforeDeadline && (total <= 0 || ts >= until - total * 1000L)
+        val key = if (beforeDeadline) restKey else current?.key.orEmpty()
         val exercise = key.substringBefore(':').toIntOrNull()
         val index = key.substringAfter(':', "").toIntOrNull()
         val valid = exercise != null && index != null

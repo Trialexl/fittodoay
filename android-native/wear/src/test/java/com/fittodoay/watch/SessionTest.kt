@@ -105,6 +105,23 @@ class SessionTest {
         assertFalse(s.claim(91004))
     }
 
+    @Test fun delayedPulseUsesMeasurementTimeAcrossRestStartAndSwipe() {
+        val s = session()
+        s.complete(10000L)
+        s.browse(1)
+        s.rest(true, 11000L)
+        val restored = Session(s.encode())
+        restored.pulse(130, 9999L)
+        restored.pulse(122, 10000L)
+        restored.pulse(113, 114999L)
+        restored.pulse(125, 115000L)
+        val samples = restored.queue.filter { it.getString("kind") == "pulse" }
+            .flatMap { it.getJSONArray("samples").objects() }
+        assertEquals(listOf("work", "rest", "rest", "work"), samples.map { it.getString("phase") })
+        assertEquals(listOf(1, 1, 1, 2), samples.map { it.getInt("template_exercise_id") })
+        assertEquals(listOf(1, 1, 1, 1), samples.map { it.getInt("set_index") })
+    }
+
     private fun session() = Session().apply { receive(state()) }
     private fun ack(event: JSONObject, status: String = "ok") = JSONObject()
         .put("account", "a").put("day", 3).put("id", event.getString("id")).put("status", status)
