@@ -45,14 +45,13 @@ private fun describe(slot: JSONObject) = buildString {
     var history by remember(watchScope(plan)) { mutableStateOf(false) }
     val conflicts = meta.optJSONObject("conflicts")
     val slots = remember(plan, meta) { watchProjection(plan, meta) }
-    if (!finished && progress.doneSets == 0 && !meta.optBoolean("paired") && !meta.optBoolean("started") && samples.isEmpty()) {
-        TextButton(onClick = { model.chooseWatch("", true) }) { Text("Начать тренировку с часами") }
-        return
-    }
     if (samples.isEmpty() && !meta.hasWatchConflict && !meta.watchSession) return
     FitCard {
         if (!finished) {
-            LiveWatchPulse(model)
+            livePulse(meta.optJSONObject("latest"), clockNow())?.let { bpm ->
+                Text("Часы подключены · ♥ $bpm уд/мин", color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge)
+            }
             val seconds = (meta.optLong("restUntil") - clockNow() + 999) / 1000
             if (seconds > 0) Text("Отдых на часах · $seconds с", style = MaterialTheme.typography.titleMedium)
             else if (meta.text("finish").isNotEmpty()) Text("Завершение после синхронизации")

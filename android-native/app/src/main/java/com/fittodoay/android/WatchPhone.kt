@@ -50,7 +50,13 @@ internal val JSONObject.hasWatchConflict get() = (optJSONObject("conflicts")?.le
 internal fun holdWatchCompletion(meta: JSONObject, complete: Boolean) = meta.hasWatchConflict ||
     (complete && meta.watchSession && meta.text("finish") != "normal")
 
-internal val JSONObject.watchSession get() = optBoolean("linked") || optBoolean("paired") || optBoolean("started")
+// A hello only requests the plan. Legacy manual start wrote both flags even without a watch.
+internal val JSONObject.watchSession: Boolean get() {
+    if (optBoolean("paired") && optBoolean("started")) {
+        return has("latest") || has("handoff") || (optJSONObject("edits")?.length() ?: 0) > 0
+    }
+    return optBoolean("paired") || optBoolean("started") || (optBoolean("linked") && has("latest"))
+}
 
 internal fun String.isWatchUuid() = runCatching { java.util.UUID.fromString(this).toString() == lowercase() }.getOrDefault(false)
 

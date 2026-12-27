@@ -65,16 +65,6 @@ class WorkoutRepository private constructor(private val context: Context, privat
         status
     }
 
-    internal suspend fun linkWatch(date: String) = local.withLock {
-        watch.transaction {
-            val plan = store.plan(date) ?: return@transaction
-            val meta = watch.journal.meta(plan)
-            if (!meta.watchSession && !plan.finishedEarly && workoutProgress(plan).remaining > 0) {
-                watch.journal.save(plan, meta.put("linked", true))
-            }
-        }
-    }
-
     internal suspend fun watchChoice(expected: JSONObject, key: String, useWatch: Boolean) = withContext(Dispatchers.IO) {
         val date = expected.getString("date")
         local.withLock {
@@ -85,12 +75,9 @@ class WorkoutRepository private constructor(private val context: Context, privat
                 val journal = watch.journal
                 if (key.isEmpty()) {
                     val meta = journal.meta(plan)
-                    if (useWatch) meta.put("started", true).put("paired", true)
-                    else {
-                        val progress = workoutProgress(plan)
-                        check(!meta.hasWatchConflict && progress.doneSets > 0 && progress.remaining == 0)
-                        meta.put("finish", "normal").put("restUntil", 0L)
-                    }
+                    val progress = workoutProgress(plan)
+                    check(!useWatch && meta.watchSession && !meta.hasWatchConflict && progress.doneSets > 0 && progress.remaining == 0)
+                    meta.put("finish", "normal").put("restUntil", 0L)
                     journal.save(plan, meta)
                 } else if (key.startsWith("reset:")) {
                     val slotKey = key.removePrefix("reset:")
@@ -136,7 +123,7 @@ class WorkoutRepository private constructor(private val context: Context, privat
                 }
                 if (watchScope(result) != watchScope(plan) || result.text("status") !in finishedStatuses) throw IOException("Статус тренировки ещё не подтверждён")
                 commit(date, result)
-                meta.remove("finish"); meta.remove("paired"); meta.remove("started")
+                meta.remove("finish"); meta.remove("paired"); meta.remove("started"); meta.remove("linked")
                 watch.journal.save(plan, meta)
             }
         }

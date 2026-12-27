@@ -61,7 +61,7 @@ internal class WatchJournal(private val account: String, private val read: (Stri
                 if (event.text("command") !in listOf("play", "pause", "next", "prev")) return "rejected"
                 write("music:$scope:$id", event.text("command"))
             }
-            "start" -> meta.put("paired", true)
+            "start" -> { meta.remove("started"); meta.put("paired", true) }
             "finish" -> {
                 if (event.opt("early") !is Boolean || (!meta.hasWatchConflict && slots.none { it.optBoolean("done") })) return "rejected"
                 if (!meta.hasWatchConflict && event.optBoolean("early") != slots.any { !it.optBoolean("done") }) return "rejected"
@@ -133,7 +133,7 @@ internal fun watchState(account: String, plan: JSONObject, meta: JSONObject, rev
     val until = (timer?.optLong("end_at") ?: meta.optLong("restUntil")).takeIf { it > now && !finished } ?: 0L
     val alternatives = watchSlots(plan).distinctBy { it.text("source") }.map { obj("source" to it.text("source"), "name" to it.text("name")) }
     return obj("account" to account, "day" to plan.optInt("id"), "date" to plan.text("date"), "rev" to rev,
-        "started" to (meta.optBoolean("paired") || meta.optBoolean("started") || slots.any { it.optBoolean("done") }),
+        "started" to ((meta.watchSession && meta.optBoolean("paired")) || slots.any { it.optBoolean("done") }),
         "finished" to finished, "restUntil" to until,
         "restTotal" to if (until == 0L) 0 else timer?.optInt("duration") ?: meta.optInt("restTotal"),
         "restSlot" to if (until == 0L) "" else if (pending != null) pendingKey else meta.text("restSlot"),

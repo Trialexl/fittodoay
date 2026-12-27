@@ -158,10 +158,21 @@ class WatchPhoneTest {
         assertFalse(journal.meta(plan).has("finish"))
     }
 
-    @Test fun linkedPhoneDoesNotStartSensorsUntilWorkBeginsButMustConfirm() {
+    @Test fun passiveLinkNeverChangesPhoneCompletionAndFirstLogStartsWatch() {
         val meta = obj("linked" to true)
+        val state = watchState("acct", plan, meta, 1, 1)
+        assertFalse(state.getBoolean("started"))
+        assertEquals(4, state.getJSONArray("sets").length())
+        assertFalse(holdWatchCompletion(meta, true))
+        plan.put("logs", JSONArray().put(obj("template_exercise" to 7, "set_index" to 1, "actual_reps" to 8, "actual_weight" to 25)))
+        assertTrue(watchState("acct", plan, meta, 2, 2).getBoolean("started"))
+        assertFalse(holdWatchCompletion(meta, true))
+    }
+
+    @Test fun obsoleteManualStartWithoutWatchDoesNotBlockPhone() {
+        val meta = obj("started" to true, "paired" to true)
+        assertFalse(holdWatchCompletion(meta, true))
         assertFalse(watchState("acct", plan, meta, 1, 1).getBoolean("started"))
-        assertTrue(holdWatchCompletion(meta, true))
     }
 
     @Test fun unequalSupersetHasOnlyOneFinalPosition() {

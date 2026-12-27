@@ -82,7 +82,6 @@ internal object WatchLink {
             val targets = if (node != null) listOf(node) else Tasks.await(Wearable.getNodeClient(context).connectedNodes, 4, TimeUnit.SECONDS).map { it.id }
             if (targets.isEmpty()) return@withLock
             val date = store?.read("date") ?: java.time.LocalDate.now().toString()
-            if (node != null && event == null) repo?.linkWatch(date)
             val plan = repo?.read(date) ?: obj("date" to date)
             val meta = store?.journal?.meta(plan) ?: JSONObject()
             val timer = if (repo == null) null else TimerStore(context, token).read("rest")?.takeIf { it.text("date") == date }
