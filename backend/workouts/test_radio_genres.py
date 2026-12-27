@@ -13,5 +13,7 @@ def test_workout_radio_lists_genres_in_station_titles():
               if item["source_type"] == "stream" and item["stream_category"] == "workout"
               and item["url"].startswith("https://") and not item["is_mine"]]
     for title in ("Электроника · Livestream", "Электроника · Housebomb Fn",
-                  "Nu Metal · Limp Bizkit Radio", "Nu Metal · Korn Radio"):
+                  "Nu Metal · Limp Bizkit Radio", "Nu Metal · Korn Radio",
+                  "Хип-хоп · Hiphop Forever", "Хип-хоп · Oldschool HipHop",
+                  "Хип-хоп · Eminem Radio", "Хип-хоп · Baby Keem Radio"):
         assert titles.count(title) == 1
