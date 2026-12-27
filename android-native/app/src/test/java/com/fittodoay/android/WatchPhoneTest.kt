@@ -178,7 +178,9 @@ class WatchPhoneTest {
     @Test fun unequalSupersetHasOnlyOneFinalPosition() {
         val first = watchExercises(plan).first()
         first.getJSONArray("sets").put(obj("set_index" to 3))
-        assertEquals(listOf(0,0,50,50,10), watchSlots(plan).map { it.getInt("rest") })
+        assertEquals(listOf(0,0,50,50,50), watchSlots(plan).map { it.getInt("rest") })
+        assertFalse(isFinalWorkoutSet(plan, first, first.array("sets").last()))
+        plan.put("logs", JSONArray(watchSlots(plan).take(4).map { val key = it.text("key").split(":"); obj("template_exercise" to key.first().toInt(), "set_index" to key.last().toInt()) }))
         assertTrue(isFinalWorkoutSet(plan, first, first.array("sets").last()))
     }
 
@@ -201,7 +203,7 @@ class WatchPhoneTest {
     @Test fun orderDefaultsAndRest() {
         val slots = watchSlots(plan)
         assertEquals(listOf("7:1", "4:1", "7:2", "4:2"), slots.map { it.text("key") })
-        assertEquals(listOf(0, 0, 50, 10), slots.map { it.getInt("rest") })
+        assertEquals(listOf(0, 0, 50, 50), slots.map { it.getInt("rest") })
         assertEquals(25.0, slots.first().getDouble("kg"), 0.0)
         assertEquals("s:ex7", slots.first().text("source"))
     }

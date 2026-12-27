@@ -26,7 +26,7 @@ internal fun watchSlots(plan: JSONObject): List<JSONObject> {
                         "kg" to value("weight", "0").toDoubleOrNull()?.takeIf { weighted },
                         "reps" to value("reps", "10").toIntOrNull()?.takeUnless { timed },
                         "seconds" to value("time", "30").toIntOrNull()?.takeIf { timed },
-                        "rest" to restSecondsForSet(plan, exercise, set), "done" to (log != null),
+                        "rest" to plannedRestSeconds(exercise, set), "done" to (log != null),
                         "skip" to false, "group" to exercise.text("superset_group"))
                 }
             }

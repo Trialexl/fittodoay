@@ -4,26 +4,20 @@ import org.json.JSONObject
 import kotlin.math.ceil
 
 fun isFinalWorkoutSet(plan: JSONObject, exercise: JSONObject, set: JSONObject): Boolean {
-    // #45: 10s congratulatory rest belongs only to the very last set of the
-    // very last active exercise in the day's plan order — never to a mid-day
-    // set that happens to be the last *performed* one while earlier exercises
-    // stay undone.
-    val positions = plan.array("folders").flatMap { it.array("templates") }.flatMap { template ->
-        template.array("exercises").filter { it.optBoolean("is_active", true) }
-            .groupBy { it.text("superset_group").ifBlank { "#${it.optInt("template_exercise_id")}" } }
-            .values.flatMap { group ->
-                // Interleave rounds just like the watch, including unequal-length supersets.
-                group.flatMap { e -> e.array("sets").mapIndexed { round, slot ->
-                    round to (e.optInt("template_exercise_id") to slot.optInt("set_index"))
-                } }.sortedBy { it.first }.map { it.second }
-            }
-    }
-    if (positions.isEmpty()) return false
-    return positions.last() == (exercise.optInt("template_exercise_id") to set.optInt("set_index"))
+    val target = exercise.optInt("template_exercise_id") to set.optInt("set_index")
+    val logged = plan.array("logs").map { it.optInt("template_exercise") to it.optInt("set_index") }.toSet()
+    if (target in logged) return false
+    val remaining = watchExercises(plan).asSequence().flatMap { item ->
+        item.array("sets").asSequence().map { item.optInt("template_exercise_id") to it.optInt("set_index") }
+    }.filterNot { it in logged }.distinct()
+    return remaining.singleOrNull() == target
 }
 
+internal fun plannedRestSeconds(exercise: JSONObject, set: JSONObject) =
+    set.optInt("rest", exercise.optJSONObject("defaults")?.optInt("rest", 0) ?: 0).coerceAtLeast(0)
+
 fun restSecondsForSet(plan: JSONObject, exercise: JSONObject, set: JSONObject): Int =
-    if (isFinalWorkoutSet(plan, exercise, set)) 10 else set.optInt("rest", exercise.optJSONObject("defaults")?.optInt("rest", 0) ?: 0).coerceAtLeast(0)
+    if (isFinalWorkoutSet(plan, exercise, set)) 10 else plannedRestSeconds(exercise, set)
 
 fun executionSeconds(state: JSONObject, now: Long): Int {
     val duration = state.text("time").toIntOrNull()?.coerceAtLeast(1) ?: 1

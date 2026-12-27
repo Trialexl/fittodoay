@@ -13,31 +13,28 @@ class WorkoutTimerContractTest {
         assertEquals(75, restSecondsForSet(p, e, e.array("sets")[0]))
         assertEquals(0, restSecondsForSet(p, e, obj("set_index" to 1, "rest" to 0)))
     }
-    @Test fun finalSetGetsTenSecondCompletionEvenWithZeroRest() {
-        val e = exercise(1, 0); assertEquals(10, restSecondsForSet(plan(e), e, e.array("sets")[1]))
+    private fun log(id:Int, index:Int) = obj("template_exercise" to id, "set_index" to index)
+    @Test fun finalByCompletionNotListPosition() {
+        val a = exercise(1); val b = exercise(2, 90)
+        val p = plan(a,b); val logs = p.getJSONArray("logs")
+        logs.put(log(1,1)).put(log(2,1)).put(log(2,1)).put(log(99,1))
+        assertEquals(90, restSecondsForSet(p,b,b.array("sets").last()))
+        logs.put(log(2,2))
+        assertEquals(10, restSecondsForSet(p,a,a.array("sets").last()))
+        logs.put(log(1,2))
+        assertFalse(isFinalWorkoutSet(p,a,a.array("sets").last()))
     }
-    @Test fun upcomingSetsAcrossExercisesAndDisabledExercises() {
-        val a = exercise(1); val b = exercise(2)
-        assertEquals(60, restSecondsForSet(plan(a, b), a, a.array("sets")[1]))
-        assertEquals(10, restSecondsForSet(plan(a, exercise(2, active = false)), a, a.array("sets")[1]))
+    @Test fun zeroRestOnlyOverriddenForActualLastSet() {
+        val e = exercise(1,0); val p = plan(e,exercise(2, active=false))
+        assertEquals(0,restSecondsForSet(p,e,e.array("sets").last()))
+        p.getJSONArray("logs").put(log(1,2))
+        assertEquals(10,restSecondsForSet(p,e,e.array("sets").first()))
     }
-    @Test fun nonFinalSetUsesConfiguredRest() {
-        // #45: a set that is not the day's last set always uses its configured
-        // rest, even when every remaining set is already logged.
-        val e = exercise(1); val p = plan(e).put("logs", JSONArray().put(obj("template_exercise" to 1, "set_index" to 2)))
-        assertEquals(60, restSecondsForSet(p, e, e.array("sets")[0]))
-    }
-    @Test fun lastPerformedSetIsNotFinalWhenLaterExercisesRemain() {
-        // #45 regression: last performed exercise must NOT get 10s rest if
-        // unfinished exercises remain below it in the day's plan order.
-        val first = exercise(1)
-        val last = exercise(2)
-        val p = plan(first, last).put("logs", JSONArray()
-            .put(obj("template_exercise" to 1, "set_index" to 1)))
-        // First exercise's last set: not final — exercise 2 still has sets.
-        assertEquals(60, restSecondsForSet(p, first, first.array("sets")[1]))
-        // Last exercise's last set: final even though exercise 1 set 2 is undone.
-        assertEquals(10, restSecondsForSet(p, last, last.array("sets")[1]))
+    @Test fun unfinishedEarlierFolderPreventsShortTimer() {
+        val a=exercise(1); val b=exercise(2,75); val p=plan(a)
+        p.getJSONArray("folders").put(plan(b).array("folders").first())
+        p.getJSONArray("logs").put(log(2,1))
+        assertEquals(75, restSecondsForSet(p,b,b.array("sets").last()))
     }
     @Test fun earlyFinishUsesElapsedSecondsAndBounds() {
         val state = obj("time" to "60", "started_at" to 1000L, "end_at" to 61000L)

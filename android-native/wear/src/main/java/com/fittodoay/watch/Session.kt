@@ -229,7 +229,10 @@ internal class Session(encoded: String = "{}") {
         val before = current ?: return
         if (!active || (!skip && until > now)) return
         val index = slots.indexOf(before)
-        if (!skip) timer(if (before.rest == 0) 0L else now + before.rest * 1000L, before.rest, before.key)
+        if (!skip) {
+            val seconds = if (slots.all { it.key == before.key || it.done }) 10 else before.rest
+            timer(if (seconds == 0) 0L else now + seconds * 1000L, seconds, before.key)
+        }
         edit(before, before.copy(done = !skip, skip = skip))
         data.put("previous", before.key).put("selected", slots.drop(index + 1).firstOrNull { it.open }?.key.orEmpty())
     }

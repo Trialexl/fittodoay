@@ -201,7 +201,7 @@ private enum class Page { Main, Menu, Plan, Group, Choice, Swap, Edit, Music, Su
                         Label("♥ ${s.fresh(time) ?: "—"}", 17, red)
                     }
                     if (resting) {
-                        Label(if (s.restKey == s.slots.last().key) "Отличная работа!" else "Восстановление", 11, violet)
+                        Label(if (s.slots.isNotEmpty() && s.slots.all { it.done }) "Отличная работа!" else "Восстановление", 11, violet)
                         Label(clock(left), 28)
                         Label("Далее · ${x?.name ?: "Итоги"}", 12)
                         if (x != null) Label(x.metrics(), 11, gray)

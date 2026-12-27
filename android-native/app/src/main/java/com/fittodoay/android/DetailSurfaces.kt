@@ -111,6 +111,16 @@ import androidx.core.view.WindowCompat
 }
 
 @Composable fun BodyWeightCard(model: AppModel, value: String, changed: (String) -> Unit) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun saveWeight() {
+        if (model.workoutSaving != 0) return
+        model.weighIn(value)
+        if (value.replace(',', '.').toDoubleOrNull()?.let { it in 20.0..400.0 } == true) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
     FitCard(Modifier.testTag("body-weight-panel"), padding = 16.dp) {
         BoxWithConstraints {
             val narrow = maxWidth < 280.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
@@ -124,8 +134,9 @@ import androidx.core.view.WindowCompat
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value, changed, Modifier.width(if (narrow) 140.dp else 112.dp).semantics { contentDescription = "Вес, кг" },
                         singleLine = true, label = { Text("Вес", style = MaterialTheme.typography.labelSmall) }, suffix = { Text("кг", style = MaterialTheme.typography.labelSmall) },
-                        textStyle = MaterialTheme.typography.labelLarge, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), shape = RoundedCornerShape(12.dp))
-                    FilledTonalIconButton(onClick = { model.weighIn(value) }, enabled = value.replace(',', '.').toDoubleOrNull()?.let { it > 0 && it.isFinite() } == true && model.workoutSaving == 0,
+                        textStyle = MaterialTheme.typography.labelLarge, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { saveWeight() }), shape = RoundedCornerShape(12.dp))
+                    FilledTonalIconButton(onClick = { saveWeight() }, enabled = value.replace(',', '.').toDoubleOrNull()?.let { it > 0 && it.isFinite() } == true && model.workoutSaving == 0,
                         modifier = Modifier.size(44.dp), shape = RoundedCornerShape(12.dp)) { Icon(Icons.Outlined.Check, "Сохранить вес", Modifier.size(18.dp)) }
                 }
             }

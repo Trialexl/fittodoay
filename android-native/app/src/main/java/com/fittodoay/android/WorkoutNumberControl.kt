@@ -33,6 +33,8 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun WorkoutNumberControl(label: String, value: String, change: (String) -> Unit, step: Double,
     modifier: Modifier = Modifier, dark: Boolean = true, enabled: Boolean = true, compact: Boolean = false) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val current by rememberUpdatedState(value); val onChange by rememberUpdatedState(change)
     val inputInteraction = remember { MutableInteractionSource() }
     val fieldColors = TextFieldDefaults.colors(
@@ -54,7 +56,9 @@ import kotlinx.coroutines.delay
                 modifier = Modifier.weight(1f).height(if (dark) 42.dp else 48.dp).semantics { contentDescription = label },
                 textStyle = TextStyle(fontSize = if (dark) if (compact) 20.sp else 25.sp else 16.sp, fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center, color = if (dark) Color(0xfff4f6fa) else MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = KeyboardOptions(keyboardType = if (step == 1.0) KeyboardType.Number else KeyboardType.Decimal),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = KeyboardOptions(keyboardType = if (step == 1.0) KeyboardType.Number else KeyboardType.Decimal,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.clearFocus(force = true); keyboard?.hide() }),
                 interactionSource = inputInteraction,
                 decorationBox = { inner -> TextFieldDefaults.DecorationBox(value.replace('.', ','), inner, enabled, true, VisualTransformation.None,
                     inputInteraction, colors = fieldColors, contentPadding = PaddingValues(0.dp)) })

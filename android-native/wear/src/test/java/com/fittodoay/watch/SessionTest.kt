@@ -12,7 +12,7 @@ class SessionTest {
             listOf("1:1", "1:2", "2:1", "3:1", "2:2", "3:2").forEachIndexed { i, key ->
                 put(JSONObject().put("key", key).put("source", "s:$i").put("name", key)
                     .put("kg", 25).put("reps", 10).put("seconds", JSONObject.NULL)
-                    .put("rest", listOf(90, 90, 60, 60, 60, 10)[i]).put("group", if(i < 2) "" else "A")
+                    .put("rest", listOf(90, 90, 60, 60, 60, 60)[i]).put("group", if(i < 2) "" else "A")
                     .put("done", false).put("skip", false))
             }
         })
@@ -141,6 +141,11 @@ class SessionTest {
         assertTrue(s.outgoing().isEmpty()); assertFalse(s.slots.first().done)
     }
 
+    @Test fun actualLastAfterSwipingBackGetsShortRest() {
+        val s=session(); s.select("3:2"); s.complete(10); s.rest(false)
+        repeat(4){ s.complete(20);s.rest(false) }
+        s.complete(30);assertEquals(10030L,s.until)
+    }
     @Test fun orderedSupersetAndExplicitFinish() {
         val s = session()
         listOf(90,90,60,60,60,10).forEachIndexed { index, seconds ->
@@ -158,9 +163,9 @@ class SessionTest {
     @Test fun zeroRestAndPositionalFinalDoNotCloseEarly() {
         val phone = state(); phone.getJSONArray("sets").getJSONObject(0).put("rest", 0)
         val s = Session(); s.receive(phone); s.complete(1); assertEquals(0L, s.until)
-        s.select("3:2"); s.complete(10); assertEquals(10010L, s.until)
-        assertEquals("1:2", s.current?.key); s.rest(true); assertEquals(25010L, s.until)
-        assertFalse(s.claim(25009)); assertTrue(s.claim(25010)); assertFalse(Session(s.encode()).claim(25011))
+        s.select("3:2"); s.complete(10); assertEquals(60010L, s.until)
+        assertEquals("1:2", s.current?.key); s.rest(true); assertEquals(75010L, s.until)
+        assertFalse(s.claim(75009)); assertTrue(s.claim(75010)); assertFalse(Session(s.encode()).claim(75011))
         s.finish(); assertTrue(s.queue.last().getBoolean("early"))
     }
 
