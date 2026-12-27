@@ -2484,29 +2484,21 @@ export const Checklist = ({
     [isExerciseActive],
   );
 
-  const orderedSetMeta = useMemo(() => {
-    if (!plan) {
-      return { order: [] as string[], positions: new Map<string, number>() };
-    }
-    const order: string[] = [];
-    const positions = new Map<string, number>();
-    for (const folder of plan.folders) {
+  const remainingSetKeys = useMemo(() => {
+    const remaining = new Set<string>();
+    for (const folder of plan?.folders ?? []) {
       for (const template of folder.templates) {
         for (const exercise of template.exercises) {
           if (!isExerciseActive(exercise)) continue;
           for (const set of exercise.sets) {
             const key = keyForSet(exercise.template_exercise_id, set.set_index);
-            positions.set(key, order.length);
-            order.push(key);
+            if (!logsBySet.has(key)) remaining.add(key);
           }
         }
       }
     }
-    return { order, positions };
-  }, [plan, isExerciseActive]);
-
-  const orderedSetKeys = orderedSetMeta.order;
-  const orderedSetPositions = orderedSetMeta.positions;
+    return remaining;
+  }, [plan?.folders, isExerciseActive, logsBySet]);
 
   useEffect(() => {
     if (!plan?.folders) return;
@@ -2659,25 +2651,6 @@ export const Checklist = ({
     return formatted === null ? "" : formatted;
   };
 
-  const hasUpcomingSets = (templateExerciseId: number, setIndex: number) => {
-    const key = keyForSet(templateExerciseId, setIndex);
-    const currentIndex = orderedSetPositions.get(key);
-    if (currentIndex === undefined) return false;
-    for (let i = currentIndex + 1; i < orderedSetKeys.length; i += 1) {
-      if (!logsBySet.has(orderedSetKeys[i])) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  // #45: the congratulatory 10s rest belongs only to the very last set of the
-  // very last exercise in the day's plan order — never to a mid-day set that
-  // happens to be the last *performed* one while earlier exercises stay undone.
-  const isLastSetOfLastExerciseInDay = (templateExerciseId: number, setIndex: number) => {
-    const key = keyForSet(templateExerciseId, setIndex);
-    return orderedSetKeys.length > 0 && orderedSetKeys[orderedSetKeys.length - 1] === key;
-  };
 
   const openRestOverlay = (
     exercise: ExercisePayload,
@@ -2688,8 +2661,9 @@ export const Checklist = ({
   ) => {
     unlockAudioContext();
     ensureNotificationPermission();
-    const nextExists = hasUpcomingSets(exercise.template_exercise_id, set.set_index);
-    const isFinal = isLastSetOfLastExerciseInDay(exercise.template_exercise_id, set.set_index);
+    const currentPending = remainingSetKeys.has(keyForSet(exercise.template_exercise_id, set.set_index));
+    const isFinal = currentPending && remainingSetKeys.size === 1;
+    const nextExists = !isFinal && remainingSetKeys.size > 0;
     const willCompleteExercise = exercise.sets.every((exerciseSet) => {
       if (exerciseSet.set_index === set.set_index) {
         return true;

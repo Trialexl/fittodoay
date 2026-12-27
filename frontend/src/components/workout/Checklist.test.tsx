@@ -146,82 +146,43 @@ it("offers the backend widget when the workout is complete", async () => {
   );
 });
 
-it("keeps the 10s final rest even when the exercise above is unfinished", async () => {
-  const twoExercisePlan: WorkoutPlan = {
-    ...plan,
-    folders: [{
-      id: 1,
-      name: "Rest regression",
-      templates: [{
-        id: 1,
-        name: "День",
-        exercises: [
-          {
-            template_exercise_id: 1,
-            source: { id: 1, name: "Верхнее", type: "system", has_weight: true },
-            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
-            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
-          },
-          {
-            template_exercise_id: 2,
-            source: { id: 2, name: "Нижнее", type: "system", has_weight: true },
-            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
-            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
-          },
-        ],
-      }],
-    }],
-    logs: [],
-  };
-  await act(async () => { render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
-    <Checklist plan={twoExercisePlan} refresh={mocks.refresh} headerDate={plan.date} dailyLoad={0} onOpenCalendar={vi.fn()} />
+async function openDayRest(day: WorkoutPlan, index: number) {
+  await act(async () => { render(<SWRConfig value={{ provider: () => new Map() }}>
+    <Checklist plan={day} refresh={mocks.refresh} headerDate={day.date} dailyLoad={0} onOpenCalendar={vi.fn()} />
   </SWRConfig>); });
-  const sets = screen.getAllByRole("button", { name: "Отметить подход 1" });
-  fireEvent.click(sets[1]);
-  const dialog = await screen.findByRole("dialog");
-  expect(dialog.textContent).toContain("10");
+  fireEvent.click(screen.getByRole("button", { name: `Отметить подход ${index}` }));
+  return screen.findByRole("dialog");
+}
+
+it("keeps configured rest at the end of the list when another folder is unfinished", async () => {
+  const folders = plan.folders[0].templates[0].exercises.map((exercise, i) => ({
+    id: i + 1, name: `Папка ${i + 1}`, templates: [{ id: i + 1, name: "День", exercises: [exercise] }],
+  }));
+  const logs = [...plan.logs.slice(1, 5), { ...plan.logs[1], id: 99 }];
+  const dialog = await openDayRest({ ...plan, folders, logs }, 3);
+  expect(dialog.textContent).toContain("1:00");
+  expect(dialog.textContent).not.toContain("Ты молодец!");
 });
 
-it("does not give 10s rest to a mid-day exercise even when it is the last performed one", async () => {
-  const twoExercisePlan: WorkoutPlan = {
-    ...plan,
-    folders: [{
-      id: 1,
-      name: "Rest regression",
-      templates: [{
-        id: 1,
-        name: "День",
-        exercises: [
-          {
-            template_exercise_id: 1,
-            source: { id: 1, name: "Верхнее", type: "system", has_weight: true },
-            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
-            sets: [
-              { set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 },
-              { set_index: 2, default_reps: 10, default_weight: 34, default_time: null, rest: 60 },
-            ],
-          },
-          {
-            template_exercise_id: 2,
-            source: { id: 2, name: "Нижнее", type: "system", has_weight: true },
-            defaults: { reps: 10, weight: 34, rest: 60, time: null, has_weight: true },
-            sets: [{ set_index: 1, default_reps: 10, default_weight: 34, default_time: null, rest: 60 }],
-          },
-        ],
-      }],
-    }],
-    logs: [{ id: 1, template_exercise: 1, set_index: 1, actual_reps: 10, actual_weight: 34, actual_time: null }],
-  };
-  await act(async () => { render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
-    <Checklist plan={twoExercisePlan} refresh={mocks.refresh} headerDate={plan.date} dailyLoad={0} onOpenCalendar={vi.fn()} />
-  </SWRConfig>); });
-  // Exercise 1 set 1 is already logged; click its remaining unlogged set 2.
-  fireEvent.click(screen.getAllByRole("button", { name: "Отметить подход 2" })[0]);
-  const dialog = await screen.findByRole("dialog");
-  // Set 2 of exercise 1 is the last performed set but not the day's last set —
-  // exercise 2 below is still fully undone, so the regular 60s rest must apply.
-  expect(dialog.textContent).toContain("1:00");
+it("congratulates for 10s when an earlier set closes the day despite disabled exercises", async () => {
+  const day = structuredClone(plan);
+  const exercises = day.folders[0].templates[0].exercises;
+  exercises.push({ ...exercises[1], template_exercise_id: 3, is_active: false });
+  day.logs.splice(1, 1);
+  const dialog = await openDayRest(day, 2);
+  expect(dialog.textContent).toContain("Ты молодец!");
+  expect(dialog.textContent).toContain("0:10");
 });
+
+it("preserves zero rest for an out-of-order set even at the end of the list", async () => {
+  const day = structuredClone(plan);
+  day.logs = day.logs.slice(1, 5);
+  day.folders[0].templates[0].exercises[1].sets[2].rest = 0;
+  const dialog = await openDayRest(day, 3);
+  expect(dialog.textContent).not.toContain("Ты молодец!");
+  expect(dialog.querySelector(".timer-focus-dial")).toBeNull();
+});
+
 
 it("uses the configured set rest while an exercise below stays unfinished", async () => {
   const twoExercisePlan: WorkoutPlan = {
