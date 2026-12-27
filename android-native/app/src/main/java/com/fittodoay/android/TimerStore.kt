@@ -21,10 +21,17 @@ class TimerStore(private val context: Context, token: String) {
         val payload = JSONObject(state.toString()).put("end_at", endAt).put("id", UUID.randomUUID().toString()).put("notified", false)
         check(prefs.edit().putString(kind, payload.toString()).commit())
         val action = pending(kind)
-        if (endAt <= 0) { alarms.cancel(action); return }
+        if (endAt <= 0 || state.optBoolean("watchSilent")) { alarms.cancel(action); return }
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, action)
         else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, action)
     } }
+    fun watchRest(event: JSONObject): JSONObject? = synchronized(lock) {
+        val current = read("rest") ?: return@synchronized null
+        if (current.text("date") != event.text("date") || current.optInt("plan_id") != event.optInt("day")) return@synchronized null
+        val adjusted = handOffRest(current, event) ?: return@synchronized null
+        save("rest", adjusted.optLong("end_at"), adjusted)
+        adjusted
+    }
     // Update form/window state without changing the deadline, alarm or signal identity.
     fun update(kind: String, changes: JSONObject) { synchronized(lock) {
         val state = read(kind) ?: return
@@ -39,7 +46,7 @@ class TimerStore(private val context: Context, token: String) {
     } }
     fun claimSignal(kind: String, id: String): Boolean = synchronized(lock) {
         val value = read(kind) ?: return@synchronized false
-        if (value.text("id") != id || value.optBoolean("notified") || value.optLong("end_at") > System.currentTimeMillis()) return@synchronized false
+        if (value.optBoolean("watchSilent") || value.text("id") != id || value.optBoolean("notified") || value.optLong("end_at") > System.currentTimeMillis()) return@synchronized false
         check(prefs.edit().putString(kind, value.put("notified", true).toString()).commit()); true
     }
     fun signalIfDue(kind: String, dispatch: () -> Unit = { TimerReceiver.signal(context, kind) }) = synchronized(lock) {

@@ -1,0 +1,7 @@
+<resources>
+    <style name="WatchTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- The workout uses both directions for movement selection. -->
+        <item name="android:windowSwipeToDismiss">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

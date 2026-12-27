@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -113,6 +114,65 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         if (token != account) throw CancellationException("Account changed")
         return saved
     }
+    private var watchDay by mutableStateOf("")
+    private var watchData by mutableStateOf(JSONObject())
+    private var samples by mutableStateOf<List<JSONObject>>(emptyList())
+    internal val watchMeta get() = if (watchDay == watchScope(plan) && date == plan.text("date")) watchData else JSONObject()
+    internal val pulseHistory get() = if (watchDay == watchScope(plan) && date == plan.text("date")) samples else emptyList()
+
+    internal fun chooseWatch(key: String, useWatch: Boolean) {
+        val current = plan
+        val repo = repository()
+        run("watch-choice") { repo.watchChoice(current, key, useWatch); requestWorkoutSync(0) }
+    }
+
+    private suspend fun observeWatch(repo: WorkoutRepository, account: String) = coroutineScope {
+        launch {
+            snapshotFlow { plan.takeIf { it.optInt("id") > 0 && date == it.text("date") }?.let(::watchScope) }.collectLatest { scope ->
+                watchDay = ""; samples = emptyList(); watchData = JSONObject()
+                if (scope == null) return@collectLatest
+                val current = plan
+                watchDay = scope
+                val store = withContext(Dispatchers.IO) { repo.watch }
+                coroutineScope {
+                launch {
+                    store.observe(scope).collect { meta ->
+                        if (account != token || watchDay != scope) return@collect
+                        val handoff = meta.optJSONObject("handoff")
+                        if (restPending != null && handoff != null && handoff.text("id") != watchData.optJSONObject("handoff")?.text("id")) {
+                            val adjusted = handOffRest(obj("pending" to restPending), handoff)
+                            if (adjusted != null && (watchData.length() > 0 || timers().read("rest")?.optBoolean("watchSilent") == true)) {
+                                restEnd = adjusted.optLong("end_at"); restDuration = adjusted.optInt("duration"); restAutoAttempted = false
+                            }
+                        }
+                        watchData = meta
+                        val history = withContext(Dispatchers.IO) { store.history(scope) }
+                        if (account == token && watchDay == scope) samples = history
+                    }
+                }
+                if (isOnline()) try {
+                    val response = api.call("/api/workouts/pulse/?date=${current.text("date")}", useLocalFallback = false) as JSONObject
+                    val history = withContext(Dispatchers.IO) {
+                        store.importHistory(current, response.array("samples")); store.history(scope)
+                    }
+                    if (account == token && watchDay == scope) samples = history
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { /* private local copy remains available */ }
+                }
+            }
+        }
+        if (baseUrl == BuildConfig.SERVER_URL) launch {
+            snapshotFlow { listOf(plan, date, restUntil, restPending, executionUntil, audio.playing, audio.title,
+                watchData.optBoolean("started"), watchData.optBoolean("paired"), watchData.text("finish"), watchData.hasWatchConflict) }
+                .collectLatest {
+                    if (date != plan.text("date") || plan.optInt("id") <= 0) return@collectLatest
+                    delay(100)
+                    try { WatchLink.exchange(getApplication(), selected = date, expected = account,
+                        audio = obj("playing" to audio.playing, "track" to audio.title)) }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { /* reconnect /hello resends current state */ }
+                }
+        }
+    }
+
     private fun bindRepository() {
         repositoryJob?.cancel()
         bindLocalServices()
@@ -120,6 +180,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         if (account.isEmpty()) return
         val repo = repository()
         repositoryJob = viewModelScope.launch {
+            launch { observeWatch(repo, account) }
             launch {
                 var hadPending = false
                 repo.state.collect { state ->
@@ -142,7 +203,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
                 }
             } } }
             repo.initialize()
-            if (repo.state.value.pending > 0) repo.schedule()
+            repo.schedule()
         }
     }
     fun retryWorkoutSync() { repository().schedule(); requestWorkoutSync(0) }
@@ -341,7 +402,9 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
         timerGeneration++; timerChanging = false
         timerWrite({ it.clear("rest", dismissSignal = true); it.clear("execution", dismissSignal = true) })
         audio.stop(); pendingCount = 0
+        watchDay = ""; samples = emptyList(); watchData = JSONObject()
         session.write(""); token = ""; plan = JSONObject(); folders = emptyList(); templates = emptyList()
+        if (baseUrl == BuildConfig.SERVER_URL) WatchLink.clear(getApplication())
         catalog = emptyList(); customExercises = emptyList(); catalogFacets = JSONObject(); recommendations = emptyList()
         reviewDraft = ""; reviewDate = null; reviewStart = null; chatMode = "program_edit"
         messages = emptyList(); chatThreads = emptyList(); chatReferences = emptyList(); threadId = null; chatProgram = null; preview = null
@@ -1010,7 +1073,7 @@ class AppModel @JvmOverloads constructor(application: Application, private val b
     var widgetDate by mutableStateOf(""); private set
     val changingWorkoutStatus get() = operations.containsKey("workout-status")
     val setsEditable get() = plan.allowsSetWrite(date, changingWorkoutStatus)
-    val workoutStatusBlocker get() = statusBlocker(plan, date, workoutTimerActive || timerChanging,
+    val workoutStatusBlocker get() = if (watchMeta.hasWatchConflict) "Сначала выберите версию подхода." else statusBlocker(plan, date, workoutTimerActive || timerChanging,
         workoutSaving, maxOf(pendingCount, workoutSync.pending), workoutSync.syncing)
 
     fun changeWorkoutStatus(expected: JSONObject, reason: String = "") {

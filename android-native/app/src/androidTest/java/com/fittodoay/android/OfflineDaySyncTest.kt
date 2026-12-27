@@ -34,7 +34,7 @@ class OfflineDaySyncTest {
             dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     methods += request.method.orEmpty()
-                    if (request.method == "GET") return response(obj("id" to 88, "date" to date, "folders" to JSONArray(), "set_logs" to JSONArray(logs)))
+                    if (request.method == "GET") return response(obj("id" to 88, "date" to date, "status" to if (logs.isEmpty()) "pending" else "completed", "folders" to JSONArray(), "set_logs" to JSONArray(logs)))
                     val body = JSONObject(request.body.readUtf8())
                     assertEquals("A provisional ID must never reach the server", 88, body.getInt("workout_day"))
                     val result = JSONObject(body.toString()).put("id", if (request.method == "PATCH") 101 else 101 + logs.size)
@@ -55,6 +55,23 @@ class OfflineDaySyncTest {
         }
         Unit
     }
+    @Test fun pairedCompletionNeedsConfirmationAndReplaysOnlyOnce() = runBlocking(Dispatchers.IO) {
+        val plan = JSONObject("""{"id":88,"date":"$date","folders":[{"templates":[{"exercises":[{"template_exercise_id":7,"source":{"id":"a","name":"A"},"defaults":{"reps":9},"sets":[{"set_index":1}]}]}]}]}""")
+        store.cache(date, plan)
+        val before = watchSlots(plan).single()
+        fun event(kind: String) = obj("id" to UUID.randomUUID().toString(), "date" to date, "account" to localAccountKey(token), "day" to 88, "kind" to kind)
+        val set = event("set").put("before", before).put("after", JSONObject(before.toString()).put("done", true)).put("restUntil", 0).put("restTotal", 0)
+        assertEquals("ok", repo.receiveWatch(set))
+        assertEquals("ok", repo.receiveWatch(set))
+        assertEquals(1, store.queue().size)
+        repo.synchronize { true }
+        assertTrue(logs.isEmpty())
+        assertEquals("ok", repo.receiveWatch(event("finish").put("early", false)))
+        repo.synchronize { true }
+        assertEquals(1, logs.size)
+        assertTrue(store.queue().isEmpty())
+    }
+
     @After fun cleanup() { if (::server.isInitialized) server.shutdown() }
     private suspend fun stage(index: Int, reps: Int = 10) {
         val plan = repo.read(date)!!

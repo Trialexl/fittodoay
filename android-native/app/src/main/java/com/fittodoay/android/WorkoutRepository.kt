@@ -23,6 +23,135 @@ data class WorkoutSnapshot(val date: String, val plan: JSONObject, val revision:
 /** Local data is authoritative. Both the ViewModel and WorkManager use the same serialized outbox. */
 class WorkoutRepository private constructor(private val context: Context, private val token: String, private val baseUrl: String, transport: okhttp3.OkHttpClient?) {
     private val store by lazy { OfflineStore(context, token) }
+    internal val watch by lazy { WatchStore(context, token) }
+
+    private fun stageSlot(plan: JSONObject, slot: JSONObject): JSONObject {
+        val date = plan.getString("date")
+        val key = slot.getString("key")
+        val exerciseId = key.substringBefore(':').toInt()
+        val index = key.substringAfter(':').toInt()
+        val queueKey = "set:$date:$key"
+        val log = plan.array("logs").find { it.optInt("template_exercise") == exerciseId && it.optInt("set_index") == index }
+        val pending = store.queue().find { it.text("key") == queueKey }
+        val original = log?.takeUnless { it.optBoolean("queued") } ?: pending?.optJSONObject("original")
+        val path = "/api/workouts/logs/" + (original?.optInt("id")?.takeIf { it > 0 }?.let { "$it/" } ?: "")
+        if (!slot.getBoolean("done")) {
+            if (log == null) return plan
+            return if (original == null && pending?.optBoolean("attempted") != true) store.cancel(queueKey, date, plan)
+            else store.stage(queueKey, path, "DELETE", date, pending?.getJSONObject("body") ?: log, original, plan)
+        }
+        val exercise = watchExercises(plan).first { it.getInt("template_exercise_id") == exerciseId }
+        val body = setLogPayload(plan.getInt("id"), exercise, index, slot.text("reps"), slot.text("kg"), slot.text("seconds"))
+        return store.stage(queueKey, path, if (original == null) "POST" else "PATCH", date, body, original, plan)
+    }
+
+    internal suspend fun receiveWatch(event: JSONObject): String = withContext(Dispatchers.IO) {
+        val date = event.text("date")
+        val status = local.withLock {
+            var updated: JSONObject? = null
+            val result = watch.transaction {
+                val plan = store.plan(date) ?: return@transaction "rejected"
+                watch.journal.accept(plan, event) { updated = stageSlot(plan, it) }
+            }
+            updated?.let { commit(date, it, persist = false) }
+            result
+        }
+        if (status == "ok" && event.text("kind") == "rest" && baseUrl == BuildConfig.SERVER_URL) {
+            val timer = TimerStore(context, token)
+            if (timer.read("rest")?.text("date") == date && store.plan(date)?.let {
+                    watch.journal.meta(it).optJSONObject("handoff")?.text("id") == event.text("id") } == true) timer.watchRest(event)
+        }
+        if (status != "rejected" && event.text("kind") != "music") schedule()
+        status
+    }
+
+    internal suspend fun linkWatch(date: String) = local.withLock {
+        watch.transaction {
+            val plan = store.plan(date) ?: return@transaction
+            val meta = watch.journal.meta(plan)
+            if (!meta.watchSession && !plan.finishedEarly && workoutProgress(plan).remaining > 0) {
+                watch.journal.save(plan, meta.put("linked", true))
+            }
+        }
+    }
+
+    internal suspend fun watchChoice(expected: JSONObject, key: String, useWatch: Boolean) = withContext(Dispatchers.IO) {
+        val date = expected.getString("date")
+        local.withLock {
+            var updated: JSONObject? = null
+            watch.transaction {
+                val plan = checkNotNull(store.plan(date))
+                check(watchScope(plan) == watchScope(expected))
+                val journal = watch.journal
+                if (key.isEmpty()) {
+                    val meta = journal.meta(plan)
+                    if (useWatch) meta.put("started", true).put("paired", true)
+                    else {
+                        val progress = workoutProgress(plan)
+                        check(!meta.hasWatchConflict && progress.doneSets > 0 && progress.remaining == 0)
+                        meta.put("finish", "normal").put("restUntil", 0L)
+                    }
+                    journal.save(plan, meta)
+                } else if (key.startsWith("reset:")) {
+                    val slotKey = key.removePrefix("reset:")
+                    val meta = journal.meta(plan)
+                    check(substituted(plan, meta, slotKey))
+                    val slot = watchSlots(plan).first { it.text("key") == slotKey }
+                    updated = stageSlot(plan, slot.put("done", false))
+                    meta.child("edits").remove(slotKey)
+                    meta.remove("finish")
+                    journal.save(plan, meta)
+                } else journal.resolve(plan, key, useWatch) { updated = stageSlot(plan, it) }
+            }
+            updated?.let { commit(date, it, persist = false) }
+        }
+        schedule()
+    }
+
+    private fun held(entry: JSONObject): Boolean {
+        if (!entry.text("path").startsWith("/api/workouts/logs/") || entry.text("method") == "DELETE") return false
+        val plan = store.plan(entry.text("date")) ?: return false
+        val meta = watch.journal.meta(plan)
+        // The current log API has no source override: never attribute a substitute to the original exercise.
+        val body = entry.getJSONObject("body")
+        val key = "${body.optInt("template_exercise")}:${body.optInt("set_index")}"
+        return substituted(plan, meta, key) || holdWatchCompletion(meta, workoutProgress(plan).remaining == 0)
+    }
+
+    private suspend fun syncFinishes(active: () -> Boolean) {
+        for (row in watch.rows("meta:")) {
+            if (!active()) return
+            if (JSONObject(row.json).text("finish").isBlank()) continue
+            val date = row.key.split(':')[1]
+            local.withLock {
+                val plan = store.plan(date) ?: return@withLock
+                val meta = watch.journal.meta(plan)
+                if (row.key != "meta:${watchScope(plan)}" || meta.hasWatchConflict || store.queue().any { it.text("date") == date }) return@withLock
+                val progress = workoutProgress(plan)
+                val result = when {
+                    plan.text("status") in finishedStatuses -> plan
+                    meta.text("finish") == "early" && progress.canFinish -> remote.changeWorkoutStatus(date, plan.getInt("id"), false)
+                    meta.text("finish") == "normal" && progress.remaining == 0 -> normalizePlan(remote.call("/api/workouts/plan/?date=$date", useLocalFallback = false) as JSONObject)
+                    else -> { meta.remove("finish"); watch.journal.save(plan, meta); return@withLock }
+                }
+                if (watchScope(result) != watchScope(plan) || result.text("status") !in finishedStatuses) throw IOException("Статус тренировки ещё не подтверждён")
+                commit(date, result)
+                meta.remove("finish"); meta.remove("paired"); meta.remove("started")
+                watch.journal.save(plan, meta)
+            }
+        }
+    }
+
+    internal suspend fun uploadPulses(active: () -> Boolean) = withContext(Dispatchers.IO) {
+        for (row in watch.rows("pending:")) {
+            if (!active()) break
+            val body = JSONObject(row.json)
+            val result = remote.call("/api/workouts/pulse/", "POST", body, useLocalFallback = false) as JSONObject
+            if (result.optInt("accepted") != body.getJSONArray("samples").length()) throw IOException("Неполная синхронизация")
+            watch.remove(row.key)
+        }
+    }
+
     private val local = Mutex()
     private val sending = Mutex()
     private val revisions = ConcurrentHashMap<String, Long>()
@@ -66,6 +195,7 @@ class WorkoutRepository private constructor(private val context: Context, privat
     // Serialize the server decision with outbox delivery, edits and remote plan acceptance.
     suspend fun changeStatus(date: String, expectedRevision: Long, planId: Int, resume: Boolean, reason: String) =
         withContext(Dispatchers.IO) { sending.withLock { local.withLock {
+            check(store.plan(date)?.let { !watch.journal.meta(it).hasWatchConflict } != false) { "Выберите версию подхода." }
             check(store.queue().isEmpty()) { "Дождитесь синхронизации результатов." }
             check(revision(date) == expectedRevision) { "План изменился. Проверьте чеклист." }
             val updated = remote.changeWorkoutStatus(date, planId, resume, reason)
@@ -78,12 +208,20 @@ class WorkoutRepository private constructor(private val context: Context, privat
         local.withLock {
             val current = store.plan(date) ?: basePlan
             check(!path.startsWith("/api/workouts/logs/") || !current.finishedEarly) { "Сначала возобновите тренировку." }
-            val projected = store.stage(key, path, method, date, body, original, current)
+            val projected = watch.transaction {
+                if (path.startsWith("/api/workouts/logs/")) invalidateConfirmation(current)
+                store.stage(key, path, method, date, body, original, current)
+            }
             val result = commit(date, projected, persist = false)
             schedule()
             result
         }
     }
+    private fun invalidateConfirmation(plan: JSONObject) {
+        val meta = watch.journal.meta(plan)
+        if (meta.remove("finish") != null) watch.journal.save(plan, meta)
+    }
+
     suspend fun undo(log: JSONObject, date: String, basePlan: JSONObject): WorkoutSnapshot = withContext(Dispatchers.IO) {
         local.withLock {
             val key = log.text("queue_key").ifBlank { "set:$date:${log.optInt("template_exercise")}:${log.optInt("set_index")}" }
@@ -91,6 +229,7 @@ class WorkoutRepository private constructor(private val context: Context, privat
             val original = if (log.optBoolean("queued")) pending?.optJSONObject("original") else log
             val plan = store.plan(date) ?: basePlan
             check(!plan.finishedEarly) { "Сначала возобновите тренировку." }
+            invalidateConfirmation(plan)
             if (original == null && pending?.optBoolean("attempted") != true) {
                 commit(date, store.cancel(key, date, plan), persist = false)
             } else {
@@ -145,7 +284,11 @@ class WorkoutRepository private constructor(private val context: Context, privat
             try {
                 while (accountActive()) {
                     val entry = local.withLock {
-                        store.queue().firstOrNull()?.also { store.markAttempt(it) }
+                        // Apply removals before additions. Otherwise a locally incomplete day can
+                        // briefly be complete on the server when an offline replacement is sent.
+                        val queue = store.queue()
+                        (queue.firstOrNull { it.text("method") == "DELETE" } ?: queue.firstOrNull { !held(it) })
+                            ?.also { store.markAttempt(it) }
                     } ?: break
                     val result = send(entry)
                     local.withLock {
@@ -155,6 +298,7 @@ class WorkoutRepository private constructor(private val context: Context, privat
                         }
                     }
                 }
+                syncFinishes(accountActive)
             } catch (error: IOException) {
                 val blocked = error is ApiException && error.status in 400..499 && error.status !in listOf(408, 429)
                 publish(if (blocked) error.message else "Изменения сохранены на устройстве. Отправим их при восстановлении соединения.", blocked)
@@ -184,7 +328,10 @@ class WorkoutSyncWorker(context: Context, parameters: WorkerParameters) : Corout
         if (token.isEmpty() || localAccountKey(token) != inputData.getString("account")) return Result.success()
         val repository = WorkoutRepository.get(applicationContext, token)
         return try {
-            repository.synchronize { SessionStore(applicationContext).read() == token }; Result.success()
+            val active = { SessionStore(applicationContext).read() == token }
+            val pulse = runCatching { repository.uploadPulses(active) }
+            repository.synchronize(active)
+            if (pulse.isFailure) Result.retry() else Result.success()
         } catch (error: IOException) {
             if (repository.state.value.blocked) Result.failure() else Result.retry()
         }

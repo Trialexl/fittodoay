@@ -4,6 +4,7 @@ import useSWR from "swr";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Checklist, type WorkoutPlan } from "@/components/workout/Checklist";
+import { WorkoutPulse } from "@/components/workout/WorkoutPulse";
 import { WorkoutCalendar } from "@/components/workout/WorkoutCalendar";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/state/AuthContext";
@@ -235,6 +236,9 @@ const WorkoutPageContent = () => {
         dailyLoad={dailyLoad}
         onOpenCalendar={() => setIsCalendarOpen(true)}
       />
+      {token && plan?.date === currentDate && (
+        <WorkoutPulse key={`${user.id}:${plan.id}:${currentDate}`} plan={plan} token={token} />
+      )}
       <WorkoutCalendar
         open={isCalendarOpen}
         onClose={() => setIsCalendarOpen(false)}

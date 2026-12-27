@@ -94,7 +94,9 @@ def test_migration_locks_history_to_continuous_follow():
     latest = executor.loader.graph.leaf_nodes()
     targets = [("social", "0001_initial"), ("accounts", "0009_social_identity"), ("workouts", "0024_early_completion")]
     try:
-        apps = executor.migrate(targets).apps
+        executor.migrate(targets)
+        # Reconstruct the exact pre-publication schema across all three branches.
+        apps = executor.loader.project_state(targets).apps
         users = [apps.get_model("accounts.User").objects.create(email=f"old{i}@example.com") for i in range(4)]
         owner, viewer, pending, hidden = users
         for user in users:

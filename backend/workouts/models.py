@@ -231,6 +231,22 @@ class WorkoutDay(TimestampedModel):
         return f"{self.user.email} — {self.date}"
 
 
+class WorkoutPulse(models.Model):
+    workout_day = models.ForeignKey(
+        WorkoutDay, on_delete=models.CASCADE, related_name="+"
+    )
+    sample_id = models.UUIDField()
+    ts = models.BigIntegerField()
+    bpm = models.PositiveSmallIntegerField()
+    phase = models.CharField(max_length=4)
+    # Historical slot in the day's snapshot, independent of later program edits.
+    template_exercise_id = models.PositiveBigIntegerField(null=True)
+    set_index = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        unique_together = ("workout_day", "sample_id")
+
+
 class WorkoutSetLog(TimestampedModel):
     workout_day = models.ForeignKey(
         WorkoutDay, on_delete=models.CASCADE, related_name="set_logs"

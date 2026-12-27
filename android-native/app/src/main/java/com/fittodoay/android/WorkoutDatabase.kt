@@ -18,6 +18,11 @@ data class ImportedWorkoutAccount(@PrimaryKey val account: String)
 data class StoredLocalDraft(val account: String, val key: String, val json: String)
 
 @Dao interface LocalDraftDao {
+    @Query("SELECT json FROM local_drafts WHERE account=:owner AND `key`=:key") fun watchRow(owner: String, key: String): String?
+    @Query("SELECT json FROM local_drafts WHERE account=:owner AND `key`=:key") fun observeWatch(owner: String, key: String): Flow<String?>
+    @Query("SELECT * FROM local_drafts WHERE account=:owner AND `key` LIKE :pattern ORDER BY rowid") fun watchRows(owner: String, pattern: String): List<StoredLocalDraft>
+    @Query("DELETE FROM local_drafts WHERE account=:owner AND `key`=:key") fun deleteWatchRow(owner: String, key: String)
+
     @Query("SELECT * FROM local_drafts WHERE account=:account") fun all(account: String): List<StoredLocalDraft>
     @Upsert fun put(drafts: List<StoredLocalDraft>)
 }

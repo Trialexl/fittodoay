@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from workouts.pulse import WorkoutPulseView
 from workouts.views import (
     ApplyWorkoutRecommendationsView,
     WorkoutMusicTrackDetailView,
@@ -19,6 +20,7 @@ router = DefaultRouter()
 router.register(r"logs", WorkoutSetLogViewSet, basename="workout-log")
 
 urlpatterns = [
+    path("pulse/", WorkoutPulseView.as_view(), name="workout-pulse"),
     path("finish-early/", WorkoutCompletionView.as_view(), name="workout-finish-early"),
     path("resume/", WorkoutCompletionView.as_view(resume=True), name="workout-resume"),
     path("plan/", WorkoutPlanView.as_view(), name="workout-plan"),

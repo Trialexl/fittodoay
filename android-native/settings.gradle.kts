@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "fitTODOay"
-include(":app")
+include(":app", ":wear")

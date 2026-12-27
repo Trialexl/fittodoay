@@ -174,6 +174,7 @@ private fun timerExercise(state: JSONObject?) = state?.optJSONObject("exercise")
                     val title: @Composable () -> Unit = { Text(name, color = TimerInk, lineHeight = if (wide) 39.sp else 30.sp, fontSize = if (wide) 32.sp else if (phoneWidth <= 360) 20.sp else 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.7).sp, textAlign = if (wide) TextAlign.Start else TextAlign.Center) }
                     val dial: @Composable () -> Unit = {
                         if (showClock) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            LiveWatchPulse(model)
                             TimerDial(seconds, duration, accent, Modifier.size(if (wide) 360.dp else (phoneWidth * .66f).coerceAtMost(260f).dp), digits = if (wide) 86 else (phoneWidth * .16f).coerceIn(50f, 68f).toInt())
                             Text(callout ?: if (seconds == 0) if (execution) "Время вышло" else "Отдых завершён" else if (execution) "Держите свой ритм." else "Выдох. И следующий подход.", color = Color(0xff9ba7ba), lineHeight = 18.sp, fontSize = 11.sp)
                         }

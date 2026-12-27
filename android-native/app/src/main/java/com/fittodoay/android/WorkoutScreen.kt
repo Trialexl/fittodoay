@@ -60,6 +60,7 @@ import kotlin.math.roundToInt
             }
         }
         }
+        if (planLoaded && model.plan.optInt("id") > 0) item("paired-watch") { PairedWorkout(model) }
         if (modern && planLoaded) item("overview", "overview") { WorkoutOverview(model, exercises, logs, total) }
         if (exercises.isNotEmpty() && (!modern || model.preferences.text("muscle_summary_view", "chips") != "chips")) item("muscles", "muscles") { FitCard {
             MuscleSummary(exercises, logs, model.preferences.text("muscle_summary_view", "chips"))
