@@ -82,6 +82,11 @@ internal class WatchJournal(private val account: String, private val read: (Stri
                     after.put("name", source.text("name")).put("rest", current.optInt("rest")).put("group", current.text("group"))
                     val conflicts = meta.child("conflicts")
                     when (if (conflicts.has(key)) "conflict" else watchMerge(current, before, after)) {
+                        "same" -> {
+                            // A matching offline edit acknowledges existing work, not a new timer or finish change.
+                            write(receipt, "ok:$fingerprint")
+                            return "ok"
+                        }
                         "apply" -> apply(meta, after, stage)
                         "conflict" -> { conflicts.put(key, after); status = "conflict" }
                     }

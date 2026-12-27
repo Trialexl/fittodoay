@@ -63,6 +63,27 @@ class WatchPhoneTest {
         assertFalse(reopen().meta(plan).hasWatchConflict)
     }
 
+    @Test fun identicalOfflineSetCannotReopenConfirmedSessionOrRestartRest() {
+        val rows = mutableMapOf<String, String>()
+        fun reopen() = WatchJournal("acct", { rows[it] }, { key, json -> rows[key] = json })
+        fun event(kind: String) = obj("id" to java.util.UUID.randomUUID().toString(), "day" to 9,
+            "account" to "acct", "date" to plan.text("date"), "kind" to kind)
+        val before = watchSlots(plan).first()
+        plan.put("logs", JSONArray().put(obj("template_exercise" to 7, "set_index" to 1,
+            "actual_weight" to 31, "actual_reps" to 8)))
+        val after = watchSlots(plan).first()
+        assertTrue(after.getBoolean("done"))
+        assertEquals("ok", reopen().accept(plan, event("finish").put("early", true)) { fail() })
+        val duplicate = event("set").put("before", before).put("after", after)
+            .put("restUntil", 51000L).put("restTotal", 50)
+        repeat(2) {
+            assertEquals("ok", reopen().accept(plan, JSONObject(duplicate.toString())) { fail() })
+            val meta = reopen().meta(plan)
+            assertEquals("early", meta.text("finish"))
+            assertEquals(0L, meta.getLong("restUntil"))
+        }
+    }
+
     @Test fun pulseRetryDoesNotOverwriteSample() {
         val rows = mutableMapOf<String,String>()
         val journal = WatchJournal("acct", { rows[it] }, { key, json -> rows[key] = json })
